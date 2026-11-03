@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GA, crossover, gaussian } from '../src/ga.js';
+import { GA, crossover, gaussian, lineCeiling } from '../src/ga.js';
 import { BASELINE_WEIGHTS, normalize, randomWeights } from '../src/agent.js';
 import { evaluateGenome, playGame } from '../src/evaluate.js';
 import { Trainer, inlineEvaluator } from '../src/trainer.js';
@@ -44,6 +44,30 @@ test('elitism means the recorded champion can never get worse', () => {
     assert.ok(ga.best.fitness >= previous, 'best fitness regressed');
     previous = ga.best.fitness;
   }
+});
+
+test('the piece cap grows only once the champion reaches its ceiling', () => {
+  const ga = new GA({ ...FAST, maxPieces: 300, capGrowth: 2, capTrigger: 0.9 });
+  const ceiling = lineCeiling(300);
+
+  // Nowhere near the ceiling: the cap must stay put, so weak generations stay
+  // cheap to evaluate.
+  ga.submit(ga.genomes().map(() => ({ fitness: 1, lines: 5, score: 5 })));
+  assert.equal(ga.config.maxPieces, 300);
+
+  // Champion at the ceiling: the signal is saturating, so the cap doubles.
+  const stats = ga.submit(ga.genomes().map(() => ({ fitness: ceiling, lines: ceiling, score: 1 })));
+  assert.equal(stats.saturated, true);
+  assert.equal(ga.config.maxPieces, 600);
+});
+
+test('the piece cap never grows past its limit', () => {
+  const ga = new GA({ ...FAST, maxPieces: 400, capGrowth: 4, maxPiecesLimit: 1000 });
+  for (let i = 0; i < 5; i++) {
+    const ceiling = lineCeiling(ga.config.maxPieces);
+    ga.submit(ga.genomes().map(() => ({ fitness: ceiling, lines: ceiling, score: 1 })));
+  }
+  assert.equal(ga.config.maxPieces, 1000);
 });
 
 test('the population keeps its size and genomes stay normalized through breeding', () => {

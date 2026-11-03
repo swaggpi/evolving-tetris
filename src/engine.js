@@ -2,7 +2,7 @@
 // browser and in Node.
 
 import { CELLS, PIECE_ID, PIECE_NAMES, SPAWN_X, SPAWN_Y, kicks } from './pieces.js';
-import { clearFullRows, writeCells } from './board.js';
+import { clearFullRows, createCells, fromRows, toRows, writeCells } from './board.js';
 
 export const Action = {
   LEFT: 'left',
@@ -41,6 +41,36 @@ export function gravityMs(level) {
   return Math.max(1, seconds * 1000);
 }
 
+const Y_OFFSET = 4;
+/** Action ids stored in the BFS parent trail; index 0 means "no action". */
+const SEARCH_ACTIONS = [Action.LEFT, Action.RIGHT, Action.CW, Action.CCW, Action.SOFT_DROP];
+
+/**
+ * Reused BFS buffers. `seen` holds a per-search stamp rather than a flag, so a
+ * search costs no clearing pass: the previous search's marks simply do not
+ * match the new stamp.
+ */
+let SCRATCH = null;
+function scratch(capacity) {
+  if (!SCRATCH || SCRATCH.capacity < capacity) {
+    SCRATCH = {
+      capacity,
+      stamp: 0,
+      seen: new Int32Array(capacity),
+      parent: new Int32Array(capacity),
+      action: new Uint8Array(capacity),
+      order: new Int32Array(capacity),
+      rots: new Uint8Array(capacity),
+      xs: new Int16Array(capacity),
+      ys: new Int16Array(capacity),
+    };
+  } else if (SCRATCH.stamp >= 0x7ffffffe) {
+    SCRATCH.seen.fill(0);
+    SCRATCH.stamp = 0;
+  }
+  return SCRATCH;
+}
+
 export class Tetris {
   constructor(options = {}) {
     const {
@@ -61,7 +91,8 @@ export class Tetris {
 
     this.rng = mulberry32(this.seed);
     this.bag = [];
-    this.board = Array.from({ length: height }, () => new Array(width).fill(0));
+    /** Flat width*height board; use rows() for an array-of-rows view. */
+    this.cells = createCells(width, height);
     this.queue = [];
     this.hold = null;
     this.holdUsed = false;
@@ -130,15 +161,19 @@ export class Tetris {
 
   /** Hot path: reads the offset table directly, allocating nothing. */
   collidesAt(name, rot, px, py) {
-    const cells = CELLS[name][rot];
-    for (let i = 0; i < cells.length; i++) {
-      const x = px + cells[i][0];
-      const y = py + cells[i][1];
-      if (x < 0 || x >= this.width || y >= this.height) return true;
-      if (y >= 0 && this.board[y][x] !== 0) return true;
+    const offsets = CELLS[name][rot];
+    const { width, height, cells } = this;
+    for (let i = 0; i < offsets.length; i++) {
+      const x = px + offsets[i][0];
+      const y = py + offsets[i][1];
+      if (x < 0 || x >= width || y >= height) return true;
+      if (y >= 0 && cells[y * width + x] !== 0) return true;
     }
     return false;
   }
+
+  /** Array-of-rows view of the board. */
+  rows() { return toRows(this.cells, this.width, this.height); }
 
   collides(piece) {
     return this.collidesAt(piece.name, piece.rot, piece.x, piece.y);
@@ -275,8 +310,8 @@ export class Tetris {
       return { lines: 0, rows: [], spin, lockOut: true, score: 0 };
     }
 
-    writeCells(this.board, cells, PIECE_ID[piece.name]);
-    const rows = clearFullRows(this.board, this.width, this.height);
+    writeCells(this.cells, this.width, cells, PIECE_ID[piece.name]);
+    const rows = clearFullRows(this.cells, this.width, this.height);
 
     const gained = this._applyScore(rows.length, spin);
     this.lines += rows.length;
@@ -319,7 +354,8 @@ export class Tetris {
     if (piece.name !== 'T' || !this._lastMoveWasRotation) return null;
     const cx = piece.x + 1;
     const cy = piece.y + 1;
-    const blocked = (x, y) => x < 0 || x >= this.width || y >= this.height || (y >= 0 && this.board[y][x] !== 0);
+    const blocked = (x, y) => x < 0 || x >= this.width || y >= this.height
+      || (y >= 0 && this.cells[y * this.width + x] !== 0);
     // Corners in spawn order: NW, NE, SE, SW. The two "front" corners rotate
     // with the piece, starting at NW/NE for rotation 0.
     const corners = [blocked(cx - 1, cy - 1), blocked(cx + 1, cy - 1), blocked(cx + 1, cy + 1), blocked(cx - 1, cy + 1)];
@@ -355,32 +391,22 @@ export class Tetris {
     const { name } = this.active;
     if (this.collides(this.active)) return [];
 
-    // Flat visit/parent tables keyed by (rot, y, x). Y is offset because a
-    // piece legitimately sits above row 0 at spawn and after an upward kick.
+    // Visit tables are keyed by (rot, y, x). Y is offset because a piece sits
+    // above row 0 at spawn and after an upward kick.
     const W = this.width;
-    const Y_OFFSET = 4;
     const ySpan = this.height + Y_OFFSET * 2;
     const stride = W * ySpan;
-    const index = (rot, x, y) => rot * stride + (y + Y_OFFSET) * W + x;
-    const inRange = (x, y) => x >= 0 && x < W && y + Y_OFFSET >= 0 && y + Y_OFFSET < ySpan;
+    const capacity = stride * 4;
+    const sc = scratch(capacity);
+    const stamp = ++sc.stamp;
+    const { seen, parent, action: viaAction, order, rots, xs, ys } = sc;
 
-    const seen = new Uint8Array(stride * 4);
-    const parent = new Int32Array(stride * 4).fill(-1);
-    const viaAction = new Uint8Array(stride * 4);
-
-    // Actions are stored as small ints in the parent trail; 0 is "no action".
-    const ACTIONS = [Action.LEFT, Action.RIGHT, Action.CW, Action.CCW, Action.SOFT_DROP];
-
-    const startIdx = index(this.active.rot, this.active.x, this.active.y);
-    seen[startIdx] = 1;
-    // Ring buffer of packed states; one entry per reachable (rot, x, y).
-    const queue = new Int32Array(stride * 4);
-    const rots = new Uint8Array(stride * 4);
-    const xs = new Int16Array(stride * 4);
-    const ys = new Int16Array(stride * 4);
+    const startIdx = (this.active.rot * ySpan + (this.active.y + Y_OFFSET)) * W + this.active.x;
+    seen[startIdx] = stamp;
+    parent[startIdx] = -1;
     let head = 0;
     let tail = 0;
-    queue[tail] = startIdx;
+    order[tail] = startIdx;
     rots[tail] = this.active.rot;
     xs[tail] = this.active.x;
     ys[tail] = this.active.y;
@@ -389,7 +415,7 @@ export class Tetris {
     const results = [];
 
     while (head < tail) {
-      const idx = queue[head];
+      const idx = order[head];
       const rot = rots[head];
       const px = xs[head];
       const py = ys[head];
@@ -397,18 +423,13 @@ export class Tetris {
 
       if (this.collidesAt(name, rot, px, py + 1)) {
         const path = [];
-        for (let k = idx; parent[k] !== -1; k = parent[k]) path.unshift(ACTIONS[viaAction[k] - 1]);
+        for (let k = idx; parent[k] !== -1; k = parent[k]) path.unshift(SEARCH_ACTIONS[viaAction[k] - 1]);
         if (hold) path.unshift(Action.HOLD);
         path.push(Action.HARD_DROP);
-        results.push({
-          name,
-          rot,
-          x: px,
-          y: py,
-          hold,
-          path,
-          cells: CELLS[name][rot].map(([dx, dy]) => [px + dx, py + dy]),
-        });
+        const offsets = CELLS[name][rot];
+        const cells = new Array(offsets.length);
+        for (let i = 0; i < offsets.length; i++) cells[i] = [px + offsets[i][0], py + offsets[i][1]];
+        results.push({ name, rot, x: px, y: py, hold, path, cells });
       }
 
       for (let a = 0; a < 5; a++) {
@@ -433,14 +454,15 @@ export class Tetris {
           if (!placed) continue;
         }
 
-        if (!inRange(nx, ny)) continue;
+        const oy = ny + Y_OFFSET;
+        if (nx < 0 || nx >= W || oy < 0 || oy >= ySpan) continue;
+        const nIdx = (nRot * ySpan + oy) * W + nx;
+        if (seen[nIdx] === stamp) continue;
         if (this.collidesAt(name, nRot, nx, ny)) continue;
-        const nIdx = index(nRot, nx, ny);
-        if (seen[nIdx]) continue;
-        seen[nIdx] = 1;
+        seen[nIdx] = stamp;
         parent[nIdx] = idx;
         viaAction[nIdx] = a + 1;
-        queue[tail] = nIdx;
+        order[tail] = nIdx;
         rots[tail] = nRot;
         xs[tail] = nx;
         ys[tail] = ny;
@@ -481,7 +503,7 @@ export class Tetris {
     return {
       width: this.width,
       height: this.height,
-      board: this.board.map((row) => row.slice()),
+      board: this.rows(),
       active: this.active ? { ...this.active } : null,
       ghostY: this.ghostY(),
       queue: this.queue.slice(0, this.previewCount),
@@ -528,7 +550,7 @@ export class Tetris {
   }
 
   _restore(s) {
-    this.board = s.board.map((row) => row.slice());
+    this.cells = fromRows(s.board, this.width, this.height);
     this.active = s.active ? { ...s.active } : null;
     this.queue = s.queue.slice();
     this.bag = s.bag.slice();
@@ -549,7 +571,7 @@ export class Tetris {
   clone() {
     const copy = Object.create(Tetris.prototype);
     Object.assign(copy, this);
-    copy.board = this.board.map((row) => row.slice());
+    copy.cells = this.cells.slice();
     copy.active = this.active ? { ...this.active } : null;
     copy.queue = this.queue.slice();
     copy.bag = this.bag.slice();

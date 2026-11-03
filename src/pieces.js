@@ -69,9 +69,24 @@ const I_KICKS = {
   '0>3': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1]],
 };
 
-/** Candidate [dx, dy] offsets to try, in order, when rotating from -> to. */
-export function kicks(name, from, to) {
-  if (name === 'O') return [[0, 0]];
+/**
+ * KICK_TABLE[name][from][to] -> candidate [dx, dy] offsets, in order.
+ * Precomputed because the placement search asks for this on every node, and
+ * building a `${from}>${to}` key there showed up as string-allocation cost.
+ */
+const NO_KICK = [[0, 0]];
+export const KICK_TABLE = {};
+for (const name of PIECE_NAMES) {
   const table = name === 'I' ? I_KICKS : JLSTZ_KICKS;
-  return table[`${from}>${to}`] ?? [[0, 0]];
+  KICK_TABLE[name] = [];
+  for (let from = 0; from < 4; from++) {
+    KICK_TABLE[name].push([]);
+    for (let to = 0; to < 4; to++) {
+      KICK_TABLE[name][from].push(name === 'O' ? NO_KICK : (table[`${from}>${to}`] ?? NO_KICK));
+    }
+  }
+}
+
+export function kicks(name, from, to) {
+  return KICK_TABLE[name][from][to];
 }

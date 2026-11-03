@@ -6,11 +6,10 @@ import { Tetris } from '../src/engine.js';
  */
 export function makeGame(rows, { active = 'T', rot = 0, x = 3, y = 0, seed = 1 } = {}) {
   const game = new Tetris({ seed });
-  const height = game.height;
-  const offset = height - rows.length;
+  const offset = game.height - rows.length;
   for (let r = 0; r < rows.length; r++) {
     for (let c = 0; c < game.width; c++) {
-      game.board[offset + r][c] = rows[r][c] === '.' ? 0 : 1;
+      game.cells[(offset + r) * game.width + c] = rows[r][c] === '.' ? 0 : 1;
     }
   }
   game.active = { name: active, rot, x, y };
@@ -18,7 +17,7 @@ export function makeGame(rows, { active = 'T', rot = 0, x = 3, y = 0, seed = 1 }
 }
 
 export const render = (game) =>
-  game.board.map((row) => row.map((c) => (c ? '#' : '.')).join('')).join('\n');
+  game.rows().map((row) => row.map((c) => (c ? '#' : '.')).join('')).join('\n');
 
 /**
  * The next n pieces. The board is wiped after every lock so the stack can never
@@ -29,7 +28,7 @@ export const pieceSequence = (game, n) => {
   for (let i = 0; i < n; i++) {
     seen.push(game.active.name);
     game.hardDrop();
-    for (const row of game.board) row.fill(0);
+    game.cells.fill(0);
   }
   return seen;
 };

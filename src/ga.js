@@ -15,11 +15,14 @@ export const DEFAULT_CONFIG = {
   sigmaDecay: 0.995,      // anneal towards exploitation as generations pass
   minSigma: 0.02,
   gamesPerGenome: 3,      // seeds averaged per genome
-  // Cap so one strong genome cannot stall a generation. It also sets a hard
-  // ceiling on fitness (~maxPieces * 4/10 lines); once good genomes reach it
-  // they all score alike and selection pressure disappears, so keep it well
-  // above what the population can currently achieve.
-  maxPieces: 1500,
+  // Starting cap. It also sets a hard ceiling on fitness (~maxPieces * 4/10
+  // lines); once good genomes reach it they all score alike and selection
+  // pressure disappears. So it is not fixed: it grows on demand (see below),
+  // which keeps early generations cheap and later ones discriminating.
+  maxPieces: 300,
+  maxPiecesLimit: 25000, // refuse to grow past this, however good the bot gets
+  capGrowth: 2,          // multiplier applied when the ceiling is reached
+  capTrigger: 0.9,       // fraction of the ceiling that counts as "reached"
   lookahead: 0,
   useHold: true,
   seed: 1234,
@@ -74,6 +77,18 @@ export class GA {
 
     this.lastFitness = ranked.map((r) => r.fitness);
 
+    // Grow the piece cap before it flattens the fitness signal. Without this,
+    // a competent genome reaches the ceiling within a few generations and
+    // every strong genome then scores identically.
+    const ceiling = lineCeiling(this.config.maxPieces);
+    const saturated = champion.lines >= ceiling * this.config.capTrigger;
+    if (saturated && this.config.maxPieces < this.config.maxPiecesLimit) {
+      this.config.maxPieces = Math.min(
+        this.config.maxPiecesLimit,
+        Math.round(this.config.maxPieces * this.config.capGrowth),
+      );
+    }
+
     const stats = {
       generation: this.generation,
       bestFitness: champion.fitness,
@@ -81,6 +96,8 @@ export class GA {
       meanFitness: results.reduce((a, r) => a + r.fitness, 0) / results.length,
       medianLines: ranked[Math.floor(ranked.length / 2)].lines,
       sigma: this.sigma,
+      maxPieces: this.config.maxPieces,
+      saturated,
     };
     this.history.push(stats);
 
@@ -148,6 +165,9 @@ export class GA {
  * Fitness-weighted average of two parents. Uniform gene swapping does badly
  * here because the weights are only meaningful relative to each other.
  */
+/** Most lines reachable within a piece cap: 4 cells per piece, 10 per row. */
+export const lineCeiling = (maxPieces) => (maxPieces * 4) / 10;
+
 export function crossover(a, b) {
   const wa = Math.max(a.fitness, 0) + 1e-9;
   const wb = Math.max(b.fitness, 0) + 1e-9;

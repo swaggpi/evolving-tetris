@@ -20,10 +20,13 @@ const args = Object.fromEntries(
 
 const generations = Number(args.generations ?? 30);
 const out = args.out ?? 'web/pretrained.json';
+// A long run should never be all-or-nothing: stop it whenever you like and the
+// best genome so far is already on disk.
+const budgetMs = Number(args.maxMinutes ?? 0) * 60_000;
 const config = {
   populationSize: Number(args.population ?? 60),
   gamesPerGenome: Number(args.games ?? 3),
-  maxPieces: Number(args.pieces ?? 500),
+  maxPieces: Number(args.pieces ?? 300),
   lookahead: Number(args.lookahead ?? 0),
   seed: Number(args.seed ?? 1234),
 };
@@ -60,23 +63,44 @@ const workers = Number(args.workers ?? Math.max(1, availableParallelism() - 1));
 const evaluator = nodePoolEvaluator(workers);
 const started = Date.now();
 
+function writeChampion(trainer, holdout = null) {
+  const best = trainer.best;
+  if (!best) return;
+  writeFileSync(out, `${JSON.stringify({
+    version: GENOME_VERSION,
+    featureNames: FEATURE_NAMES,
+    trainedAt: new Date().toISOString(),
+    config,
+    generations: trainer.generation,
+    generation: best.generation,
+    weights: best.weights,
+    trainingLines: best.lines,
+    holdout,
+    history: trainer.ga.history,
+  }, null, 2)}\n`);
+}
+
 const trainer = new Trainer({
   config,
   evaluator,
   storage: null,
-  onGeneration(stats) {
+  onGeneration(stats, t) {
     const secs = ((Date.now() - started) / 1000).toFixed(0);
     process.stdout.write(
       `gen ${String(stats.generation).padStart(3)}  best ${stats.bestLines.toFixed(1).padStart(8)} lines` +
       `  mean ${stats.meanFitness.toFixed(1).padStart(8)}  median ${stats.medianLines.toFixed(1).padStart(7)}` +
-      `  sigma ${stats.sigma.toFixed(3)}  ${secs}s\n`,
+      `  cap ${String(stats.maxPieces).padStart(6)}${stats.saturated ? '*' : ' '}  ${secs}s\n`,
     );
+    writeChampion(t);
+    if (budgetMs && Date.now() - started >= budgetMs) {
+      process.stdout.write(`time budget reached after ${secs}s, stopping\n`);
+      t.stop();
+    }
   },
 });
 
-const ceiling = (config.maxPieces * 4) / 10;
 console.log(`training: ${JSON.stringify(config)} on ${workers} workers, ${generations} generations`);
-console.log(`line ceiling at this piece cap: ~${ceiling.toFixed(0)} — if best approaches it, raise --pieces or selection pressure dies`);
+console.log('piece cap grows automatically whenever the champion reaches its line ceiling');
 await trainer.start(generations);
 evaluator.dispose();
 
@@ -98,16 +122,10 @@ console.log(`\nheld-out (5 unseen seeds, ${args.holdoutPieces ?? 2000} pieces):`
 console.log(`  evolved   ${holdout.lines.toFixed(1)} lines, survived ${(holdout.survivalRate * 100).toFixed(0)}%`);
 console.log(`  baseline  ${baseline.lines.toFixed(1)} lines, survived ${(baseline.survivalRate * 100).toFixed(0)}%`);
 
-writeFileSync(out, `${JSON.stringify({
-  version: GENOME_VERSION,
-  featureNames: FEATURE_NAMES,
-  trainedAt: new Date().toISOString(),
-  config,
-  generations,
-  generation: best.generation,
-  weights: best.weights,
-  trainingLines: best.lines,
-  holdout: { seeds: 5, maxPieces: Number(args.holdoutPieces ?? 2000), lines: holdout.lines, survivalRate: holdout.survivalRate },
-  history: trainer.ga.history,
-}, null, 2)}\n`);
+writeChampion(trainer, {
+  seeds: 5,
+  maxPieces: Number(args.holdoutPieces ?? 2000),
+  lines: holdout.lines,
+  survivalRate: holdout.survivalRate,
+});
 console.log(`\nwrote ${out}`);

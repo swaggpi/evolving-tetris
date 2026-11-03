@@ -7,6 +7,7 @@ import { CheckpointStore } from '../src/checkpoints.js';
 import { Spectator } from '../src/spectator.js';
 import { HumanGame } from '../src/human.js';
 import { BASELINE_WEIGHTS } from '../src/agent.js';
+import { GENOME_VERSION } from '../src/features.js';
 
 const $ = (id) => document.getElementById(id);
 const WORKER_URL = new URL('../src/worker.js', import.meta.url);
@@ -72,6 +73,7 @@ function onGeneration(stats, t) {
   $('st-mean').textContent = formatShort(stats.meanFitness);
   $('st-median').textContent = formatShort(stats.medianLines);
   $('st-sigma').textContent = stats.sigma.toFixed(3);
+  $('st-cap').textContent = formatShort(stats.maxPieces);
   $('st-best').textContent = t.best ? formatShort(t.best.lines) : '—';
 
   genTimes.push(performance.now());
@@ -86,10 +88,10 @@ function onGeneration(stats, t) {
     if (saved) refreshFighterOptions();
   }
 
-  // At the cap a strong genome is indistinguishable from a better one.
-  const ceiling = (t.config.maxPieces * 4) / 10;
-  if (stats.bestLines > ceiling * 0.95) {
-    $('train-note').textContent = `fitness saturated: best is at the ${Math.round(ceiling)}-line ceiling of the ${t.config.maxPieces}-piece cap. raise the cap and reset, or selection stalls.`;
+  // At the cap a strong genome is indistinguishable from a better one, so the
+  // GA raises the cap itself; just say so.
+  if (stats.saturated) {
+    $('train-note').textContent = `champion hit the ceiling — piece cap raised to ${t.config.maxPieces}`;
   }
 
   drawHistory(t);
@@ -214,7 +216,7 @@ $('btn-reset').addEventListener('click', async () => {
   drawHistory(trainer);
   $('btn-train').textContent = 'start evolving';
   $('btn-train').classList.add('primary');
-  for (const id of ['st-gen', 'st-best', 'st-genbest', 'st-mean', 'st-median', 'st-sigma', 'st-rate']) {
+  for (const id of ['st-gen', 'st-best', 'st-genbest', 'st-mean', 'st-median', 'st-sigma', 'st-rate', 'st-cap']) {
     $(id).textContent = id === 'st-gen' ? '0' : '—';
   }
 });
@@ -413,7 +415,12 @@ function frame(now) {
 
 try {
   const response = await fetch(new URL('./pretrained.json', import.meta.url));
-  if (response.ok) pretrained = await response.json();
+  if (response.ok) {
+    const loaded = await response.json();
+    // Feature definitions are versioned: weights from an older set would be
+    // read against the wrong features and play badly for no visible reason.
+    pretrained = loaded.version === GENOME_VERSION ? loaded : null;
+  }
 } catch {
   // No pretrained file: start from random weights.
 }

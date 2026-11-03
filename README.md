@@ -19,6 +19,7 @@ origin.
 | --- | --- |
 | `src/pieces.js` | Piece matrices, rotation states, SRS kick tables |
 | `src/engine.js` | Board, gravity, lock delay, scoring, placement search |
+| `src/board.js` | Flat board storage, line clearing |
 | `src/features.js` | The 10 board features the genome weights |
 | `src/agent.js` | Ranks candidate placements by weighted dot product |
 | `src/evaluate.js` | Plays headless games, returns fitness |
@@ -78,8 +79,14 @@ normalised to unit length and mutation steps stay comparable.
 ## Training in the browser
 
 Training never renders. Games are played by `applyPlacement()` with no gravity
-or timers, at roughly 2,500 placements/second per core, spread across
+or timers, at roughly 6,300 placements/second per core, spread across
 `navigator.hardwareConcurrency - 1` Web Workers. The UI thread only draws.
+
+That number took three changes worth keeping in mind before touching the hot
+path: the board is a flat `Uint8Array` (a copy is one memcpy, feature
+extraction one linear pass), the placement search reuses scratch buffers and
+marks visited states with a per-search stamp so it never clears them, and the
+SRS kick table is precomputed rather than keyed by a built string.
 
 The wall of small boards is a separate spectator layer: real genomes from the
 current population, playing the same seeds the workers are scoring them on,
@@ -90,26 +97,25 @@ Progress checkpoints to `localStorage` each generation, so a visitor resumes
 instead of restarting. Each time the champion improves it is archived, which is
 what the face-off tab loads as an opponent.
 
-### Fitness saturates — know this before tuning
+### The piece cap grows itself
 
 Fitness is lines cleared, averaged over `gamesPerGenome` seeds, with score as a
-tiebreak. Games stop at `maxPieces`, which also caps fitness at about
+tiebreak. Games stop at `maxPieces`, which also caps fitness at
 `maxPieces * 0.4` lines.
 
-A decent genome stops dying almost immediately. In the shipped run (72 genomes,
-800-piece cap, ceiling 320 lines) the champion reached 310 lines in
-**generation 0** and 319 by generation 3, then sat there for eleven more
-generations: at the cap, a good genome and a better one score identically and
-selection pressure collapses. The population *mean* keeps climbing (9 → 296)
-because the stragglers are still dying, which is the only signal left.
+That cap is the subtle trap in this problem. A competent genome stops dying
+almost immediately, and once the champion reaches the ceiling every strong
+genome scores the same number — selection pressure collapses and the run looks
+converged when it has only run out of measuring tape.
 
-So:
+So the cap is not fixed. It starts low (300 pieces) and doubles whenever the
+champion reaches `capTrigger` of its ceiling, up to `maxPiecesLimit`. Weak early
+generations stay cheap to evaluate; strong later ones get the room they need to
+be told apart. The generation log marks a growth step with `*`, and the UI says
+when it happens.
 
-- Raise `maxPieces` to differentiate stronger genomes; it costs time linearly.
-- A flat best-line curve usually means the cap is binding, not convergence. The
-  UI says so when it detects it.
-- Judge a champion on the hold-out: `bin/train.js` re-runs it on five unseen
-  seeds and prints the evolved and baseline numbers side by side.
+Judge a champion on the hold-out, never on training fitness: `bin/train.js`
+re-runs it on five unseen seeds and prints it beside the baseline.
 
 ## Results
 

@@ -27,8 +27,8 @@ test('clone is independent of its parent and sees the same future pieces', () =>
   // The parent's 15 pieces must not have consumed the child's RNG stream.
   const twin = child.clone();
   for (let i = 0; i < 15; i++) { child.hardDrop(); twin.hardDrop(); }
-  assert.deepEqual(child.board, twin.board, 'clone diverged from its own clone');
-  assert.deepEqual(parent.board, child.board, 'same seed and same policy must give the same board');
+  assert.deepEqual(child.rows(), twin.rows(), 'clone diverged from its own clone');
+  assert.deepEqual(parent.rows(), child.rows(), 'same seed and same policy must give the same board');
 });
 
 test('a full row clears, rows above fall, and the guideline score is awarded', () => {
@@ -38,7 +38,7 @@ test('a full row clears, rows above fall, and the guideline score is awarded', (
   const result = game.hardDrop();
   assert.equal(result.lines, 1);
   assert.equal(game.lines, before + 1);
-  assert.equal(game.board.at(-1).every((c) => c === 0), false, 'I leaves 3 cells behind after the clear');
+  assert.equal(game.rows().at(-1).every((c) => c === 0), false, 'I leaves 3 cells behind after the clear');
   assert.ok(game.score >= 100, `expected at least a single-line score, got ${game.score}`);
 });
 
@@ -112,7 +112,7 @@ test('applyPlacement is identical to replaying the move path by hand', () => {
     if (!pa) break;
     a.applyPlacement(pa);
     for (const action of pb.path) b.step(action);
-    assert.deepEqual(a.board, b.board, `board diverged at piece ${i}`);
+    assert.deepEqual(a.rows(), b.rows(), `board diverged at piece ${i}`);
     assert.equal(a.score, b.score, `score diverged at piece ${i}`);
   }
 });
@@ -133,17 +133,17 @@ test('stacking to the ceiling ends the game instead of corrupting the board', ()
   while (!game.over && guard++ < 500) game.hardDrop();
   assert.ok(game.over, 'repeatedly dropping in place must eventually top out');
   assert.ok(guard < 500, 'game over should arrive well before the guard');
-  assert.equal(game.board.length, game.height, 'board kept its shape');
+  assert.equal(game.cells.length, game.width * game.height, 'board kept its shape');
 });
 
 test('serialize/deserialize resumes a game bit-exactly', () => {
   const game = new Tetris({ seed: 1234 });
   for (let i = 0; i < 25; i++) game.hardDrop();
   const resumed = Tetris.deserialize(game.serialize());
-  assert.deepEqual(resumed.board, game.board);
+  assert.deepEqual(resumed.rows(), game.rows());
   assert.equal(resumed.score, game.score);
   for (let i = 0; i < 20; i++) { game.hardDrop(); resumed.hardDrop(); }
-  assert.deepEqual(resumed.board, game.board, 'resumed game drew different pieces');
+  assert.deepEqual(resumed.rows(), game.rows(), 'resumed game drew different pieces');
   assert.equal(resumed.score, game.score);
 });
 

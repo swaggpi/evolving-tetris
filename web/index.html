@@ -30,8 +30,8 @@
         <label class="field">games / genome
           <input type="number" id="cfg-games" value="3" min="1" max="10">
         </label>
-        <label class="field">piece cap
-          <input type="number" id="cfg-pieces" value="1500" min="50" max="5000" step="50">
+        <label class="field">starting piece cap
+          <input type="number" id="cfg-pieces" value="300" min="50" max="25000" step="50">
         </label>
         <label class="field">lookahead
           <select id="cfg-lookahead">
@@ -57,6 +57,7 @@
       <div class="stat"><small>population mean</small><b id="st-mean">—</b></div>
       <div class="stat"><small>median</small><b id="st-median">—</b></div>
       <div class="stat"><small>mutation sigma</small><b id="st-sigma">—</b></div>
+      <div class="stat"><small>piece cap</small><b id="st-cap">—</b></div>
       <div class="stat"><small>workers</small><b id="st-workers">—</b></div>
       <div class="stat"><small>gen / min</small><b id="st-rate">—</b></div>
     </div>
