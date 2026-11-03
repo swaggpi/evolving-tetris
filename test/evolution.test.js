@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GA, crossover, gaussian } from '../src/ga.js';
+import { BASELINE_WEIGHTS, normalize, randomWeights } from '../src/agent.js';
+import { evaluateGenome, playGame } from '../src/evaluate.js';
+import { Trainer, inlineEvaluator } from '../src/trainer.js';
+import { CheckpointStore } from '../src/checkpoints.js';
+import { FEATURE_COUNT } from '../src/features.js';
+import { mulberry32 } from '../src/engine.js';
+
+const FAST = { populationSize: 12, gamesPerGenome: 1, maxPieces: 80, seed: 3 };
+
+test('normalize returns a unit vector and leaves direction intact', () => {
+  const w = normalize(Float64Array.from([3, 4, 0, 0, 0, 0, 0, 0, 0, 0]));
+  const len = Math.sqrt([...w].reduce((a, v) => a + v * v, 0));
+  assert.ok(Math.abs(len - 1) < 1e-12, `expected unit length, got ${len}`);
+  assert.ok(w[1] > w[0] && w[0] > 0, 'relative sizes preserved');
+});
+
+test('crossover leans towards the fitter parent', () => {
+  const a = { weights: Float64Array.from([1, 0, 0, 0, 0, 0, 0, 0, 0, 0]), fitness: 100 };
+  const b = { weights: Float64Array.from([0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), fitness: 1 };
+  const child = crossover(a, b);
+  assert.ok(child[0] > child[1], 'the fitter parent should dominate the child');
+});
+
+test('gaussian noise is centred on zero', () => {
+  const rand = mulberry32(42);
+  let sum = 0;
+  for (let i = 0; i < 4000; i++) sum += gaussian(rand);
+  assert.ok(Math.abs(sum / 4000) < 0.1, `mean drifted to ${sum / 4000}`);
+});
+
+test('elitism means the recorded champion can never get worse', () => {
+  const ga = new GA(FAST);
+  let previous = -Infinity;
+  for (let gen = 0; gen < 6; gen++) {
+    // Fitness that shrinks every generation: without elitism the best would
+    // follow it down.
+    const results = ga.genomes().map((_, i) => ({
+      fitness: (10 - gen) * (i + 1), lines: i, score: i,
+    }));
+    ga.submit(results);
+    assert.ok(ga.best.fitness >= previous, 'best fitness regressed');
+    previous = ga.best.fitness;
+  }
+});
+
+test('the population keeps its size and genomes stay normalized through breeding', () => {
+  const ga = new GA(FAST);
+  for (let gen = 0; gen < 4; gen++) {
+    ga.submit(ga.genomes().map((_, i) => ({ fitness: i, lines: i, score: i })));
+    assert.equal(ga.population.length, FAST.populationSize);
+    for (const w of ga.population) {
+      assert.equal(w.length, FEATURE_COUNT);
+      const len = Math.sqrt([...w].reduce((a, v) => a + v * v, 0));
+      assert.ok(Math.abs(len - 1) < 1e-9, `genome length ${len}`);
+    }
+  }
+});
+
+test('a GA snapshot resumes and then breeds the identical next population', () => {
+  const ga = new GA(FAST);
+  ga.submit(ga.genomes().map((_, i) => ({ fitness: i, lines: i, score: i })));
+  const resumed = GA.restore(JSON.parse(JSON.stringify(ga.snapshot())));
+  const results = ga.genomes().map((_, i) => ({ fitness: i * 2, lines: i, score: i }));
+  ga.submit(results);
+  resumed.submit(results);
+  assert.deepEqual(resumed.genomes(), ga.genomes(), 'resumed run diverged');
+});
+
+test('identical seeds make the contest fair: one genome, same seed, same result', () => {
+  const w = randomWeights(mulberry32(8));
+  const a = playGame(w, { seed: 500, maxPieces: 120 });
+  const b = playGame(w, { seed: 500, maxPieces: 120 });
+  assert.deepEqual(a, b);
+});
+
+test('the hand-tuned baseline clearly beats random weights', () => {
+  const seeds = [1, 2, 3];
+  const good = evaluateGenome(BASELINE_WEIGHTS, { seeds, maxPieces: 300 });
+  const rand = mulberry32(17);
+  const randomMean = Array.from({ length: 5 }, () => evaluateGenome(randomWeights(rand), { seeds, maxPieces: 300 }))
+    .reduce((a, r) => a + r.lines, 0) / 5;
+  assert.ok(good.lines > randomMean * 2, `baseline ${good.lines} vs random ${randomMean}`);
+});
+
+test('training actually improves the population', async () => {
+  const trainer = new Trainer({
+    config: { ...FAST, populationSize: 20, maxPieces: 150, seed: 11 },
+    evaluator: inlineEvaluator(),
+    storage: null,
+  });
+  await trainer.start(6);
+  const history = trainer.ga.history;
+  const early = history.slice(0, 2).reduce((a, s) => a + s.meanFitness, 0) / 2;
+  const late = history.slice(-2).reduce((a, s) => a + s.meanFitness, 0) / 2;
+  assert.ok(late > early, `mean fitness did not improve: ${early} -> ${late}`);
+  assert.ok(trainer.best.lines > 0, 'champion cleared no lines at all');
+});
+
+test('checkpoints are only recorded on improvement, and survive a round-trip', () => {
+  const memory = new Map();
+  const storage = {
+    getItem: (k) => memory.get(k) ?? null,
+    setItem: (k, v) => memory.set(k, v),
+    removeItem: (k) => memory.delete(k),
+  };
+  const store = new CheckpointStore(storage);
+  assert.ok(store.record({ generation: 1, weights: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], lines: 5, score: 50, fitness: 5 }));
+  assert.equal(store.record({ generation: 2, weights: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0], lines: 3, score: 30, fitness: 3 }), null, 'a worse champion must not be stored');
+  assert.ok(store.record({ generation: 3, weights: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0], lines: 9, score: 90, fitness: 9 }));
+  assert.equal(store.list().length, 2);
+  assert.equal(new CheckpointStore(storage).best().fitness, 9, 'archive did not persist');
+});
+
+test('a trainer checkpoint resumes the run from storage', async () => {
+  const memory = new Map();
+  const storage = {
+    getItem: (k) => memory.get(k) ?? null,
+    setItem: (k, v) => memory.set(k, v),
+    removeItem: (k) => memory.delete(k),
+  };
+  const first = new Trainer({ config: { ...FAST, seed: 21 }, evaluator: inlineEvaluator(), storage });
+  await first.start(2);
+  const resumed = Trainer.load({ evaluator: inlineEvaluator(), storage });
+  assert.ok(resumed, 'nothing was loaded');
+  assert.equal(resumed.generation, first.generation);
+  assert.deepEqual(resumed.ga.genomes(), first.ga.genomes());
+});

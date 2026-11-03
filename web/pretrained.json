@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "featureNames": [
+    "landingHeight",
+    "erodedPieceCells",
+    "rowTransitions",
+    "columnTransitions",
+    "holes",
+    "cumulativeWells",
+    "aggregateHeight",
+    "bumpiness",
+    "maxHeight",
+    "linesCleared"
+  ],
+  "trainedAt": "2026-11-03T10:06:58.380Z",
+  "config": {
+    "populationSize": 72,
+    "gamesPerGenome": 3,
+    "maxPieces": 800,
+    "lookahead": 0,
+    "seed": 1234
+  },
+  "generations": 15,
+  "generation": 9,
+  "weights": [
+    -0.2411803065928769,
+    -0.1781489336156887,
+    -0.4983284486501422,
+    -0.09636106659241704,
+    -0.5447189525216293,
+    -0.3172972480328595,
+    -0.1468693469199272,
+    0.0993157322933078,
+    0.0672378461385025,
+    -0.46810991308665895
+  ],
+  "trainingLines": 319,
+  "holdout": {
+    "seeds": 5,
+    "maxPieces": 4000,
+    "lines": 1407,
+    "survivalRate": 0.8
+  },
+  "history": [
+    {
+      "generation": 0,
+      "bestFitness": 310.9844683333333,
+      "bestLines": 310.3333333333333,
+      "meanFitness": 9.057768337962962,
+      "medianLines": 0,
+      "sigma": 0.2
+    },
+    {
+      "generation": 1,
+      "bestFitness": 313.65711366666665,
+      "bestLines": 313,
+      "meanFitness": 50.422023888888866,
+      "medianLines": 1,
+      "sigma": 0.199
+    },
+    {
+      "generation": 2,
+      "bestFitness": 318.37726833333335,
+      "bestLines": 317.6666666666667,
+      "meanFitness": 178.19573445833328,
+      "medianLines": 234.66666666666666,
+      "sigma": 0.19800500000000001
+    },
+    {
+      "generation": 3,
+      "bestFitness": 319.31040633333333,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 266.6653500833333,
+      "medianLines": 282.3333333333333,
+      "sigma": 0.197014975
+    },
+    {
+      "generation": 4,
+      "bestFitness": 319.34257533333334,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 274.5323616898148,
+      "medianLines": 310.6666666666667,
+      "sigma": 0.19602990012500002
+    },
+    {
+      "generation": 5,
+      "bestFitness": 319.3443876666667,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 268.0237046435184,
+      "medianLines": 313,
+      "sigma": 0.19504975062437502
+    },
+    {
+      "generation": 6,
+      "bestFitness": 318.99332499999997,
+      "bestLines": 318.3333333333333,
+      "meanFitness": 275.7408019953703,
+      "medianLines": 311.6666666666667,
+      "sigma": 0.19407450187125314
+    },
+    {
+      "generation": 7,
+      "bestFitness": 319.3414396666667,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 281.84478990740735,
+      "medianLines": 313.6666666666667,
+      "sigma": 0.19310412936189686
+    },
+    {
+      "generation": 8,
+      "bestFitness": 319.35163833333337,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 286.37166745370365,
+      "medianLines": 314.3333333333333,
+      "sigma": 0.19213860871508737
+    },
+    {
+      "generation": 9,
+      "bestFitness": 319.67427333333336,
+      "bestLines": 319,
+      "meanFitness": 290.71986380092596,
+      "medianLines": 315.6666666666667,
+      "sigma": 0.19117791567151193
+    },
+    {
+      "generation": 10,
+      "bestFitness": 319.661335,
+      "bestLines": 319,
+      "meanFitness": 289.65011026851846,
+      "medianLines": 315.3333333333333,
+      "sigma": 0.19022202609315436
+    },
+    {
+      "generation": 11,
+      "bestFitness": 319.3379913333334,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 286.88941309259275,
+      "medianLines": 316.3333333333333,
+      "sigma": 0.18927091596268858
+    },
+    {
+      "generation": 12,
+      "bestFitness": 319.65814766666665,
+      "bestLines": 319,
+      "meanFitness": 277.7162721898148,
+      "medianLines": 316,
+      "sigma": 0.18832456138287512
+    },
+    {
+      "generation": 13,
+      "bestFitness": 319.348494,
+      "bestLines": 318.6666666666667,
+      "meanFitness": 289.7209044351851,
+      "medianLines": 315.3333333333333,
+      "sigma": 0.18738293857596075
+    },
+    {
+      "generation": 14,
+      "bestFitness": 319.657044,
+      "bestLines": 319,
+      "meanFitness": 296.309674949074,
+      "medianLines": 316.3333333333333,
+      "sigma": 0.18644602388308096
+    }
+  ]
+}

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetris — Natural Selection</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header>
+  <h1>TETRIS <span>/ natural selection</span></h1>
+</header>
+
+<nav role="tablist">
+  <button role="tab" id="tab-train" aria-selected="true" aria-controls="panel-train">evolve</button>
+  <button role="tab" id="tab-faceoff" aria-selected="false" aria-controls="panel-faceoff">face-off</button>
+  <button role="tab" id="tab-play" aria-selected="false" aria-controls="panel-play">play it yourself</button>
+</nav>
+
+<main>
+  <!-- ------------------------------------------------------------ EVOLVE -->
+  <section class="tab" id="panel-train" role="tabpanel">
+    <div class="panel" style="margin-bottom:16px">
+      <div class="controls">
+        <button class="action primary" id="btn-train">start evolving</button>
+        <button class="action" id="btn-reset">reset run</button>
+        <label class="field">population
+          <input type="number" id="cfg-population" value="60" min="8" max="400" step="4">
+        </label>
+        <label class="field">games / genome
+          <input type="number" id="cfg-games" value="3" min="1" max="10">
+        </label>
+        <label class="field">piece cap
+          <input type="number" id="cfg-pieces" value="1500" min="50" max="5000" step="50">
+        </label>
+        <label class="field">lookahead
+          <select id="cfg-lookahead">
+            <option value="0" selected>this piece</option>
+            <option value="1">+ next piece (slower)</option>
+          </select>
+        </label>
+        <label class="field">start from
+          <select id="cfg-seedpop">
+            <option value="random" selected>random weights</option>
+            <option value="pretrained">pretrained champion</option>
+          </select>
+        </label>
+        <button class="action" id="btn-export">export champion</button>
+      </div>
+      <p class="note" id="train-note"></p>
+    </div>
+
+    <div class="stats" style="margin-bottom:16px">
+      <div class="stat"><small>generation</small><b id="st-gen">0</b></div>
+      <div class="stat good"><small>best ever (lines)</small><b id="st-best">—</b></div>
+      <div class="stat hot"><small>best this gen</small><b id="st-genbest">—</b></div>
+      <div class="stat"><small>population mean</small><b id="st-mean">—</b></div>
+      <div class="stat"><small>median</small><b id="st-median">—</b></div>
+      <div class="stat"><small>mutation sigma</small><b id="st-sigma">—</b></div>
+      <div class="stat"><small>workers</small><b id="st-workers">—</b></div>
+      <div class="stat"><small>gen / min</small><b id="st-rate">—</b></div>
+    </div>
+
+    <div class="train-grid">
+      <div class="panel">
+        <h2>this generation, live</h2>
+        <p class="note" style="margin:-4px 0 12px">Genomes from the current population, on the seed the workers are scoring. Gold = round leader.</p>
+        <div class="wall" id="wall"></div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="panel">
+          <h2>lines cleared per generation</h2>
+          <div class="legend">
+            <span><i style="background:#ffd400"></i>best</span>
+            <span><i style="background:#2ad4de"></i>mean</span>
+            <span><i style="background:#a855f7"></i>median</span>
+          </div>
+          <canvas id="chart" width="420" height="190"></canvas>
+          <h2 style="margin:16px 0 8px">population fitness, sorted</h2>
+          <canvas id="bars" width="420" height="52"></canvas>
+        </div>
+
+        <div class="panel">
+          <h2>all-time champion <span id="champ-label" style="color:var(--gold)"></span></h2>
+          <div class="champion-wrap">
+            <canvas class="board" id="champ-board" width="180" height="360"></canvas>
+            <div class="stats" style="flex:1;grid-template-columns:1fr">
+              <div class="stat"><small>lines this game</small><b id="champ-lines">0</b></div>
+              <div class="stat"><small>score</small><b id="champ-score">0</b></div>
+              <div class="stat"><small>pieces</small><b id="champ-pieces">0</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ----------------------------------------------------------- FACE-OFF -->
+  <section class="tab" id="panel-faceoff" role="tabpanel" hidden>
+    <div class="panel" style="margin-bottom:16px">
+      <div class="row">
+        <label class="field">left
+          <select id="fo-left"></select>
+        </label>
+        <label class="field">right
+          <select id="fo-right"></select>
+        </label>
+        <label class="field">seed (same pieces for both)
+          <input type="number" id="fo-seed" value="777">
+        </label>
+        <label class="field">speed
+          <select id="fo-speed">
+            <option value="14">slow</option>
+            <option value="30" selected>normal</option>
+            <option value="90">fast</option>
+          </select>
+        </label>
+        <button class="action primary" id="fo-start">fight</button>
+        <button class="action" id="fo-random">random seed</button>
+        <button class="action" id="fo-import">import checkpoints</button>
+        <input type="file" id="fo-file" accept="application/json" hidden>
+      </div>
+      <p class="note">Both sides get the same piece sequence. Pick <b>you</b> to take a side.</p>
+    </div>
+
+    <div class="verdict" id="fo-verdict"></div>
+
+    <div class="faceoff">
+      <div class="panel fighter" id="fo-panel-left">
+        <h3 id="fo-name-left">—</h3>
+        <canvas class="board" id="fo-board-left" width="240" height="480"></canvas>
+        <div class="stats" style="width:100%"><div class="stat"><small>lines</small><b id="fo-lines-left">0</b></div><div class="stat"><small>score</small><b id="fo-score-left">0</b></div></div>
+      </div>
+      <div class="panel fighter" id="fo-panel-right">
+        <h3 id="fo-name-right">—</h3>
+        <canvas class="board" id="fo-board-right" width="240" height="480"></canvas>
+        <div class="stats" style="width:100%"><div class="stat"><small>lines</small><b id="fo-lines-right">0</b></div><div class="stat"><small>score</small><b id="fo-score-right">0</b></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- --------------------------------------------------------------- PLAY -->
+  <section class="tab" id="panel-play" role="tabpanel" hidden>
+    <div class="play-layout">
+      <div class="panel">
+        <canvas class="board" id="play-board" width="300" height="600"></canvas>
+      </div>
+      <div class="side">
+        <div class="panel">
+          <h2>hold</h2>
+          <canvas id="play-hold" width="110" height="64"></canvas>
+        </div>
+        <div class="panel">
+          <h2>next</h2>
+          <canvas id="play-next" width="110" height="250"></canvas>
+        </div>
+      </div>
+      <div class="side">
+        <div class="stats" style="grid-template-columns:1fr">
+          <div class="stat"><small>score</small><b id="play-score">0</b></div>
+          <div class="stat good"><small>lines</small><b id="play-lines">0</b></div>
+          <div class="stat"><small>level</small><b id="play-level">1</b></div>
+        </div>
+        <div class="panel">
+          <h2>controls</h2>
+          <div class="keys">
+            <kbd>←</kbd> <kbd>→</kbd> move<br>
+            <kbd>↓</kbd> soft drop<br>
+            <kbd>space</kbd> hard drop<br>
+            <kbd>↑</kbd>/<kbd>X</kbd> rotate cw<br>
+            <kbd>Z</kbd> rotate ccw<br>
+            <kbd>C</kbd>/<kbd>shift</kbd> hold<br>
+            <kbd>P</kbd> pause
+          </div>
+        </div>
+        <button class="action" id="play-restart">new game</button>
+        <div class="panel"><h2>status</h2><div id="play-status" class="keys">—</div></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

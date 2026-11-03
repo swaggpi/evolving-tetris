@@ -1,0 +1,147 @@
+# Tetris — natural selection
+
+A guideline Tetris engine plus a genetic algorithm that evolves a player, all in
+dependency-free ES modules. The same files run in the browser and in Node, so
+what trains is exactly what ships.
+
+```
+npm test             # 33 tests
+npm run serve        # http://localhost:8080
+npm run train        # CLI training, writes web/pretrained.json
+```
+
+The page needs a server, not `file://` — ES-module Web Workers require a real
+origin.
+
+## Layout
+
+| Path | Role |
+| --- | --- |
+| `src/pieces.js` | Piece matrices, rotation states, SRS kick tables |
+| `src/engine.js` | Board, gravity, lock delay, scoring, placement search |
+| `src/features.js` | The 10 board features the genome weights |
+| `src/agent.js` | Ranks candidate placements by weighted dot product |
+| `src/evaluate.js` | Plays headless games, returns fitness |
+| `src/ga.js` | Selection, crossover, mutation, elitism |
+| `src/trainer.js` | Generation loop; evaluator is injected |
+| `src/worker.js` | Browser Web Worker |
+| `src/spectator.js` | Agent play, animated for watching |
+| `src/human.js` | Keyboard play (DAS, soft drop, hold) |
+| `src/renderer.js`, `src/chart.js` | Canvas drawing |
+| `bin/train.js`, `bin/node-worker.js` | CLI training on `worker_threads` |
+| `web/` | The page |
+
+## The engine
+
+Standard guideline rules: 10x20 board, 7-bag randomiser, SRS rotation with wall
+kicks, hold, 5-piece preview, lock delay with a reset cap, guideline scoring
+with combo, back-to-back and T-spin detection (3-corner rule).
+
+Every state is reachable from the outside:
+
+```js
+import { Tetris } from './src/engine.js';
+
+const game = new Tetris({ seed: 42 });
+game.getState();                     // board, active piece, ghost, queue, hold, score…
+game.legalPlacements({ withHold: true });
+game.clone();                        // independent copy, same future pieces
+game.serialize();                    // resume bit-exactly later
+```
+
+Two properties the AI depends on:
+
+- **Seeded and deterministic.** Same seed, same policy, same game — which is
+  what makes one genome comparable to another.
+- **`legalPlacements()` is a breadth-first search** over `(rotation, x, y)`, so
+  tucks, slides and spin placements are included, not just "rotate at the top
+  and drop". Each result carries the move `path` that reaches it.
+
+`applyPlacement()` replays that path rather than teleporting the piece, so
+headless training and on-screen play cannot score the same placement
+differently.
+
+## The bot
+
+A genome is 10 weights. Each candidate placement is simulated, the resulting
+board is reduced to 10 features, and the placement with the highest dot product
+wins.
+
+Features: landing height, eroded piece cells, row transitions, column
+transitions, holes, cumulative wells, aggregate height, bumpiness, max height,
+lines cleared. The first six are Dellacherie's; `BASELINE_WEIGHTS` in
+`src/agent.js` is his hand-tuned vector, kept as a benchmark the GA has to beat.
+
+Only direction matters (placements are ranked, not thresholded), so genomes are
+normalised to unit length and mutation steps stay comparable.
+
+## Training in the browser
+
+Training never renders. Games are played by `applyPlacement()` with no gravity
+or timers, at roughly 2,500 placements/second per core, spread across
+`navigator.hardwareConcurrency - 1` Web Workers. The UI thread only draws.
+
+The wall of small boards is a separate spectator layer: real genomes from the
+current population, playing the same seeds the workers are scoring them on,
+animated at a watchable speed. It shows the generation honestly without slowing
+it down.
+
+Progress checkpoints to `localStorage` each generation, so a visitor resumes
+instead of restarting. Each time the champion improves it is archived, which is
+what the face-off tab loads as an opponent.
+
+### Fitness saturates — know this before tuning
+
+Fitness is lines cleared, averaged over `gamesPerGenome` seeds, with score as a
+tiebreak. Games stop at `maxPieces`, which also caps fitness at about
+`maxPieces * 0.4` lines.
+
+A decent genome stops dying almost immediately. In the shipped run (72 genomes,
+800-piece cap, ceiling 320 lines) the champion reached 310 lines in
+**generation 0** and 319 by generation 3, then sat there for eleven more
+generations: at the cap, a good genome and a better one score identically and
+selection pressure collapses. The population *mean* keeps climbing (9 → 296)
+because the stragglers are still dying, which is the only signal left.
+
+So:
+
+- Raise `maxPieces` to differentiate stronger genomes; it costs time linearly.
+- A flat best-line curve usually means the cap is binding, not convergence. The
+  UI says so when it detects it.
+- Judge a champion on the hold-out: `bin/train.js` re-runs it on five unseen
+  seeds and prints the evolved and baseline numbers side by side.
+
+## Results
+
+`web/pretrained.json`, 15 generations of 72 genomes, ~7 minutes on 15 cores.
+Scored on five seeds it never trained on, 4000 pieces each:
+
+| | lines | survived all 4000 pieces |
+| --- | --- | --- |
+| evolved champion | **1407** | 80% |
+| hand-tuned baseline | 243 | 0% |
+
+Two caveats worth keeping in view:
+
+- The baseline underperforms the reputation of Dellacherie's published weights,
+  so some of my feature definitions must differ from his. Treat it as a floor
+  to clear, not as a strong opponent.
+- The champion's `linesCleared` weight came out **negative**. It is not
+  avoiding clears in practice — it clears 1407 of a possible ~1600 — but it
+  prefers placements that do not clear, all else equal, and gets its lines as a
+  by-product of keeping the stack flat and hole-free. Survival, not greed, is
+  what fitness rewarded.
+
+## Face-off
+
+Two players, one seed, identical pieces — the only variable is judgement. Either
+side can be the live champion, an archived checkpoint, the hand-tuned baseline,
+the shipped `pretrained.json`, or you on the keyboard. Checkpoints export and
+import as JSON.
+
+## Putting it on a site
+
+Copy `src/` and `web/`, serve them over HTTP, and point a `<script
+type="module">` at `web/app.js`. No build step, no dependencies. `web/app.js` is
+the only file that touches the DOM; everything in `src/` except `renderer.js`
+and `chart.js` is headless.
