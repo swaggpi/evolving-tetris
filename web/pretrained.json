@@ -38,8 +38,8 @@
   "holdout": {
     "seeds": 5,
     "maxPieces": 20000,
-    "lines": 6386.2,
-    "survivalRate": 0.6
+    "lines": 5952.0,
+    "survivalRate": 0.4
   },
   "history": [
     {

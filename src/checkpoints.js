@@ -71,17 +71,4 @@ export class CheckpointStore {
     try { this.storage?.removeItem(ARCHIVE_KEY); } catch { /* nothing to do */ }
   }
 
-  /** Export/import as a file. */
-  toJSON() { return JSON.stringify({ version: GENOME_VERSION, entries: this.entries }, null, 2); }
-
-  importJSON(json) {
-    const parsed = typeof json === 'string' ? JSON.parse(json) : json;
-    const incoming = (parsed.entries ?? []).filter((e) => e.version === GENOME_VERSION);
-    if (incoming.length === 0) throw new Error('no compatible checkpoints in that file');
-    const byId = new Map(this.entries.map((e) => [e.id, e]));
-    for (const e of incoming) byId.set(e.id, e);
-    this.entries = [...byId.values()];
-    this._write();
-    return incoming.length;
-  }
 }

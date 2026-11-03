@@ -156,3 +156,157 @@ test('gravity drops a piece over time and lock delay commits it', () => {
   while (game.stats.pieces === 0 && guard++ < 200) game.tick(100);
   assert.equal(game.stats.pieces, 1, 'grounded piece must lock after the lock delay');
 });
+
+/** The classic T-spin triple setup: a 3-deep slot reachable only by a kick. */
+function tSpinTripleSetup() {
+  const game = new Tetris({ seed: 1 });
+  game.cells.fill(0);
+  const W = game.width;
+  const fill = (y, except = []) => {
+    for (let x = 0; x < W; x++) if (!except.includes(x)) game.cells[y * W + x] = 1;
+  };
+  game.cells[14 * W + 5] = 1; // the overhang that makes it a spin
+  fill(16, [5]);
+  fill(17, [5, 6]);
+  fill(18, [5]);
+  fill(19, [0]);
+  game.active = { name: 'T', rot: 0, x: 5, y: 14 };
+  return game;
+}
+
+test('a T-spin triple is detected and scored as one', () => {
+  const game = tSpinTripleSetup();
+  assert.ok(game.rotate(1), 'the setup rotation must kick into the slot');
+  const result = game.lock();
+  assert.equal(result.lines, 3);
+  assert.equal(result.spin, 'full', 'three filled corners and a kick is a full T-spin');
+  assert.equal(result.score, 1600, 'T-spin triple at level 1 scores 1600');
+});
+
+test('hard-dropping a grounded spin keeps the T-spin credit', () => {
+  // Regression: hardDrop() used to clear the "last move was a rotation" flag
+  // unconditionally. A kick that lands the piece already grounded drops zero
+  // cells, so that wrongly cancelled every spin — and since every path from
+  // legalPlacements() ends in a hard drop, no T-spin was ever credited.
+  const dropped = tSpinTripleSetup();
+  dropped.rotate(1);
+  assert.equal(dropped.ghostY(), dropped.active.y, 'the kick leaves nothing to fall');
+  const result = dropped.hardDrop();
+
+  const locked = tSpinTripleSetup();
+  locked.rotate(1);
+  const reference = locked.lock();
+
+  assert.equal(result.spin, reference.spin);
+  assert.equal(result.score, reference.score);
+  assert.equal(dropped.stats.tspins, 1, 'the spin must be counted');
+});
+
+test('actually falling before locking cancels the spin', () => {
+  const game = tSpinTripleSetup();
+  game.rotate(1);
+  game.active.y -= 3; // lift it clear so the hard drop is a real fall
+  const result = game.hardDrop();
+  assert.equal(result.spin, null, 'a piece that fell into place did not spin into it');
+});
+
+test('a plain line clear is never mistaken for a spin', () => {
+  const game = makeGame(['.#########'], { active: 'I', rot: 1, x: -2, y: 0 });
+  const result = game.hardDrop();
+  assert.equal(result.lines, 1);
+  assert.equal(result.spin, null);
+});
+
+test('a piece cannot be spun in place forever to dodge the lock delay', () => {
+  // Regression: tick() cleared the lock timer whenever the piece was airborne.
+  // A T in a notch is grounded in some rotations and not others, so spinning it
+  // reset the timer every few frames and it never locked.
+  const game = new Tetris({ seed: 1 });
+  game.active = { name: 'T', rot: 0, x: 4, y: 18 };
+  let frames = 0;
+  while (game.stats.pieces === 0 && frames < 5000) {
+    game.rotate(1);
+    game.tick(16);
+    frames += 1;
+  }
+  assert.equal(game.stats.pieces, 1, 'a spun piece must still lock');
+  assert.ok(frames < 1000, `took ${frames} frames to lock`);
+});
+
+test('falling a row grants a fresh lock delay', () => {
+  const game = new Tetris({ seed: 3 });
+  game.active = { name: 'O', rot: 0, x: 4, y: 0 };
+  game.tick(400);           // part-way through the lock delay once grounded
+  const settled = game.ghostY();
+  game.active.y = settled - 1;
+  game._lockAcc = 400;
+  game.tick(gravityStep(game) + 1); // fall the last row
+  assert.equal(game._lockAcc, 0, 'landing on a new row restarts the delay');
+  assert.equal(game._lockResets, 0, 'and replenishes the reset budget');
+});
+
+const gravityStep = (game) => Math.ceil(Math.pow(0.8 - (game.level - 1) * 0.007, game.level - 1) * 1000);
+
+test('a mini T-spin single scores 200, not 100', () => {
+  const game = new Tetris({ seed: 1 });
+  const W = game.width;
+  game.cells.fill(0);
+  for (let x = 0; x < W; x++) game.cells[19 * W + x] = 1;
+  game.cells[19 * W + 3] = 0;
+  game.cells[19 * W + 4] = 0;
+  game.cells[19 * W + 5] = 0;
+  game.cells[18 * W + 3] = 1;
+  game.active = { name: 'T', rot: 0, x: 3, y: 18 };
+  game._lastMoveWasRotation = true;
+  const result = game.lock();
+  assert.equal(result.spin, 'mini');
+  assert.equal(result.score, 200, 'mini T-spin single is 200 at level 1');
+});
+
+test('a piece resting above the field tops out instead of losing its blocks', () => {
+  const game = new Tetris({ seed: 1 });
+  const W = game.width;
+  game.cells.fill(0);
+  // Every column filled except 9, so no row can ever clear, with a one-deep
+  // well in column 0 that a vertical I cannot sink into.
+  for (let y = 1; y < game.height; y++) for (let x = 1; x <= 8; x++) game.cells[y * W + x] = 1;
+  for (let y = 2; y < game.height; y++) game.cells[y * W] = 1;
+  game.active = { name: 'I', rot: 1, x: -2, y: -6 };
+  game.active.y = game.ghostY();
+
+  const before = [...game.cells].filter(Boolean).length;
+  const result = game.lock();
+  assert.equal(result.lockOut, true, 'resting above the field is a top out');
+  assert.equal(game.over, true);
+  assert.equal([...game.cells].filter(Boolean).length, before, 'no blocks may be written or lost');
+});
+
+test('a blocked-out spawn never leaves a piece overlapping the stack', () => {
+  const game = new Tetris({ seed: 1 });
+  const W = game.width;
+  game.cells.fill(0);
+  for (let x = 0; x < W; x++) { game.cells[x] = 1; game.cells[W + x] = 1; }
+  game.queue = ['T', 'T', 'T', 'T', 'T', 'T'];
+  game.bag = ['T'];
+  game._spawn();
+  assert.equal(game.over, true, 'no room for the piece is game over');
+  assert.equal(game.active.y, 0, 'the piece stays on its spawn square');
+});
+
+test('a resumed game keeps spin credit and spent lock resets', () => {
+  const game = new Tetris({ seed: 1 });
+  const W = game.width;
+  game.cells.fill(0);
+  for (let x = 0; x < W; x++) game.cells[19 * W + x] = 1;
+  game.cells[19 * W + 4] = 0;
+  game.cells[17 * W + 3] = 1;
+  game.cells[17 * W + 5] = 1;
+  game.active = { name: 'T', rot: 1, x: 3, y: 17 };
+  game.rotate(1);
+
+  const resumed = Tetris.deserialize(game.serialize());
+  const expected = game.clone().lock();
+  const actual = resumed.lock();
+  assert.equal(actual.spin, expected.spin, 'spin credit must survive a snapshot');
+  assert.equal(actual.score, expected.score);
+});

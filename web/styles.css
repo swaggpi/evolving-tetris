@@ -1,23 +1,22 @@
-/* Palette and type are taken from lassemaile.de so this page belongs to the
-   site. The tetromino colours in renderer.js are deliberately NOT themed:
-   those are the canonical piece colours and players read the board by them. */
+/* Palette and type come from lassemaile.de so the page belongs to the site.
+   No webfonts: the site's CSP is `style-src 'self'` / `font-src 'self'`, which
+   also means no style="" attributes anywhere — everything lives here.
+   Tetromino colours (renderer.js) stay canonical; players read the board by them. */
 :root {
   --bg: #08080b;
-  --bg-raised: #101016;
-  --bg-sunk: #0b0b10;
+  --raised: #101016;
+  --sunk: #0b0b10;
   --line: #1e1e28;
-  --line-strong: #2b2b3a;
+  --line-soft: #16161e;
   --text: #ece9f5;
   --muted: #8f8aa3;
   --faint: #5f5b73;
   --lav: #b9a6f7;
-  --lav-soft: #cdbcff;
-  --lav-dim: #6e5fa8;
   --mint: #8fdcb4;
   --amber: #e8c07d;
-  --rose: #f09aa8;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
+  --gutter: clamp(20px, 5vw, 64px);
 }
 
 * { box-sizing: border-box; }
@@ -26,7 +25,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.6 var(--sans);
+  font: 16px/1.65 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -35,143 +34,202 @@ body::before {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(60rem 36rem at 15% -8%, rgba(150, 125, 235, 0.16), transparent 70%);
+  background: radial-gradient(58rem 34rem at 12% -10%, rgba(150, 125, 235, 0.14), transparent 70%);
 }
 
-header {
+:focus-visible { outline: 2px solid var(--lav); outline-offset: 3px; border-radius: 4px; }
+
+/* ------------------------------------------------------------- masthead */
+.masthead {
   display: flex;
   align-items: baseline;
-  gap: 16px;
-  padding: 22px 20px 0;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(28px, 5vw, 52px) var(--gutter) 0;
 }
-h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-h1 span { color: var(--lav); font-weight: 500; }
+h1 {
+  margin: 0;
+  font: 500 clamp(19px, 2.4vw, 25px)/1.1 var(--sans);
+  letter-spacing: -0.015em;
+}
 .back {
-  color: var(--muted);
+  color: var(--faint);
   text-decoration: none;
-  font: 500 13px/1 var(--mono);
-  border-bottom: 1px solid transparent;
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0.04em;
 }
-.back:hover { color: var(--lav-soft); border-bottom-color: var(--lav-dim); }
+.back:hover { color: var(--lav); }
 
-nav {
+main { padding: 0 var(--gutter) clamp(60px, 9vw, 120px); }
+.view[hidden] { display: none; }
+
+/* -------------------------------------------------------------- readout
+   The live numbers are the display type: there is no webfont to carry
+   personality, so scale and tracking do it instead. */
+.readout {
   display: flex;
-  gap: 4px;
-  padding: 16px 20px 0;
-  border-bottom: 1px solid var(--line);
-}
-nav button {
-  background: none;
-  border: 1px solid transparent;
-  border-bottom: none;
+  flex-wrap: wrap;
+  gap: clamp(22px, 4vw, 58px);
+  margin: clamp(30px, 5vw, 54px) 0 clamp(24px, 4vw, 40px);
+  font: 400 13px/1 var(--sans);
   color: var(--muted);
-  font: 600 13px/1 var(--mono);
-  padding: 10px 16px;
-  border-radius: 8px 8px 0 0;
-  cursor: pointer;
 }
-nav button:hover { color: var(--text); }
-nav button[aria-selected="true"] {
-  background: var(--bg-raised);
-  border-color: var(--line);
-  color: var(--lav);
-  margin-bottom: -1px;
-  padding-bottom: 11px;
+.readout-line { display: flex; align-items: baseline; gap: 0.4em; }
+.readout b {
+  font: 300 clamp(30px, 5vw, 46px)/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+  color: var(--text);
 }
+.readout i { font-style: normal; color: var(--faint); }
+.readout .readout-line:nth-child(2) b { color: var(--amber); }
+.readout.vertical { flex-direction: column; gap: 14px; margin: 0; }
 
-main { padding: 20px; }
-.tab[hidden] { display: none; }
+/* ---------------------------------------------------------------- stage */
+.stage {
+  display: grid;
+  grid-template-columns: auto minmax(220px, 1fr);
+  gap: clamp(22px, 4vw, 54px);
+  align-items: start;
+}
+@media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
 
-.panel {
-  background: var(--bg-raised);
+figure { margin: 0; }
+figcaption {
+  margin-top: 12px;
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+#champ-origin { color: var(--muted); text-transform: none; letter-spacing: 0.02em; }
+#champ-origin::before { content: " · "; }
+
+canvas { display: block; }
+#champ-board, .framed {
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 15px;
+  border-radius: 10px;
+  background: var(--sunk);
 }
-.panel h2 {
-  font: 600 11px/1 var(--mono);
+
+.stage-right {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(26px, 4vw, 46px);
+}
+.field-grid {
+  display: grid;
+  /* Fixed-width columns, not 1fr: these boards must stay small enough to read
+     as a crowd beside the champion, however wide the viewport gets. */
+  grid-template-columns: repeat(6, 74px);
+  justify-content: start;
+  gap: 9px;
+}
+@media (max-width: 900px) { .field-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.cell {
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--sunk);
+  overflow: hidden;
+  transition: opacity 600ms ease, border-color 300ms ease;
+}
+.cell canvas { width: 100%; height: auto; }
+.cell.dead { opacity: 0.17; }
+.cell.leader { border-color: var(--amber); }
+
+/* --------------------------------------------------------------- ribbon */
+#ribbon { width: 100%; height: 84px; }
+
+/* ------------------------------------------------------------- controls */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: clamp(28px, 4vw, 44px);
+}
+.controls-sep { flex: 1 1 24px; }
+.btn {
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 9px 20px;
+  font: 500 13px/1 var(--sans);
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+.btn:hover { border-color: var(--lav); color: var(--lav); }
+.btn.quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--faint);
+  padding-inline: 10px;
+}
+.btn.quiet:hover { color: var(--lav); }
+.pick {
+  font: 500 12px/1 var(--mono);
+  color: var(--faint);
+  letter-spacing: 0.05em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+select {
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: 500 12px/1 var(--mono);
+}
+
+/* ------------------------------------------------------------ play view */
+.play-stage { display: flex; flex-wrap: wrap; gap: clamp(22px, 4vw, 48px); margin-top: clamp(28px, 4vw, 48px); }
+.play-side { display: flex; flex-direction: column; gap: 26px; }
+.minis { display: flex; gap: 18px; }
+.keyhelp { margin: 0; font: 400 12px/2 var(--mono); color: var(--faint); }
+kbd {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 1px 6px;
+  margin-right: 3px;
+  font: inherit;
+  color: var(--muted);
+}
+
+/* ----------------------------------------------------------- fight view */
+.lede { margin: clamp(26px, 4vw, 44px) 0 0; color: var(--muted); max-width: 54ch; }
+.fight-stage { display: flex; flex-wrap: wrap; gap: clamp(20px, 4vw, 44px); margin-top: 26px; }
+.fighter figcaption b { color: var(--text); }
+.fighter.winner figcaption b { color: var(--amber); }
+.verdict { min-height: 1.6em; margin: 22px 0 0; font: 500 15px/1.6 var(--sans); color: var(--amber); }
+
+/* --------------------------------------------------------------- explain */
+.explain {
+  margin-top: clamp(56px, 8vw, 104px);
+  padding-top: clamp(30px, 4vw, 46px);
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) minmax(0, 60ch);
+  gap: clamp(18px, 4vw, 56px);
+}
+@media (max-width: 760px) { .explain { grid-template-columns: 1fr; } }
+.explain h2 {
+  margin: 0;
+  font: 500 11px/1.5 var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--faint);
-  margin: 0 0 12px;
 }
+.prose p { margin: 0 0 1.15em; color: var(--muted); }
+.prose p:last-child { margin-bottom: 0; }
+.prose b { color: var(--text); font-weight: 500; }
+.footnote { font-size: 14px; color: var(--faint); }
+.footnote b { color: var(--muted); }
 
-button.action, select, input[type="number"], input[type="text"] {
-  background: var(--bg-sunk);
-  color: var(--text);
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  padding: 7px 11px;
-  font: 500 13px/1.2 var(--mono);
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0.01ms !important; }
 }
-button.action { cursor: pointer; }
-button.action:hover { border-color: var(--lav-dim); color: var(--lav-soft); }
-button.action.primary { background: var(--lav); border-color: var(--lav); color: #17121f; font-weight: 700; }
-button.action.primary:hover { background: var(--lav-soft); color: #17121f; }
-button.action:disabled { opacity: 0.45; cursor: not-allowed; }
-label.field {
-  display: flex; flex-direction: column; gap: 5px;
-  font: 500 10px/1 var(--mono); color: var(--faint);
-  text-transform: uppercase; letter-spacing: 0.08em;
-}
-label.field input, label.field select { width: 100%; }
-
-.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; }
-.stat { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-.stat b {
-  display: block; font: 700 20px/1.25 var(--mono);
-  font-variant-numeric: tabular-nums; color: var(--text);
-}
-.stat small {
-  color: var(--faint); font: 500 10px/1 var(--mono);
-  letter-spacing: 0.09em; text-transform: uppercase;
-}
-.stat.good b { color: var(--mint); }
-.stat.hot b { color: var(--amber); }
-
-canvas { display: block; }
-canvas.board { border-radius: 8px; background: var(--bg-sunk); }
-
-.play-layout { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
-.side { display: flex; flex-direction: column; gap: 12px; min-width: 150px; }
-.keys { color: var(--muted); font: 12px/1.9 var(--mono); }
-.keys kbd {
-  background: var(--bg-sunk); border: 1px solid var(--line-strong); border-bottom-width: 2px;
-  border-radius: 5px; padding: 1px 5px; color: var(--text); font-size: 11px;
-}
-
-.train-grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 420px); gap: 16px; align-items: start; }
-@media (max-width: 920px) { .train-grid { grid-template-columns: 1fr; } }
-
-.wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
-.tile {
-  position: relative; background: var(--bg-sunk); border: 1px solid var(--line);
-  border-radius: 9px; padding: 5px; transition: border-color 120ms, box-shadow 120ms;
-}
-.tile.leader {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 1px var(--amber), 0 0 20px -7px var(--amber);
-}
-.tile.dead { opacity: 0.38; }
-.tile figcaption {
-  display: flex; justify-content: space-between; gap: 6px;
-  font: 600 10px/1.6 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums;
-}
-.tile figcaption .lines { color: var(--lav); }
-.tile.leader figcaption .lines { color: var(--amber); }
-
-.champion-wrap { display: flex; gap: 14px; flex-wrap: wrap; }
-.legend { display: flex; gap: 14px; font: 600 11px/1 var(--mono); color: var(--faint); margin-bottom: 8px; }
-.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
-
-.faceoff { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-@media (max-width: 760px) { .faceoff { grid-template-columns: 1fr; } }
-.fighter { display: flex; flex-direction: column; gap: 10px; align-items: center; }
-.fighter.winner { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
-.fighter h3 { margin: 0; font: 700 14px/1 var(--mono); }
-.verdict { text-align: center; font: 700 15px/1.6 var(--mono); color: var(--amber); min-height: 26px; }
-.note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
-.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }

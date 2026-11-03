@@ -124,7 +124,7 @@ cores. Scored on five seeds it never trained on, 20,000 pieces each:
 
 | | lines | survived all 20,000 pieces |
 | --- | --- | --- |
-| evolved champion | **6386** | 60% |
+| evolved champion | **5952** | 40% |
 | reference weights | 289 | 0% |
 
 The run shows the cap doing its job. Generations 0-5 are the champion
@@ -138,9 +138,13 @@ Two caveats worth keeping in view:
 - The reference weights underperform the reputation of Dellacherie's published
   controller, so some of the feature definitions here must still differ from
   his. Treat that row as a floor to clear, not as a strong opponent.
-- Training fitness (9998 lines) is well above hold-out performance (6386).
+- Training fitness (9998 lines) is well above hold-out performance (5952).
   That gap is the piece cap plus selection on three fixed seeds per
   generation; the hold-out number is the honest one.
+- This champion was selected before the rule fixes in the engine audit, and
+  scored 6386 under the old rules. It lost ~7% when a piece resting above the
+  field became a top out instead of silently dropping its overhanging blocks.
+  Retraining against the corrected rules would likely recover some of it.
 
 ## Face-off
 

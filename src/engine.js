@@ -16,6 +16,7 @@ export const Action = {
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 const TSPIN_SCORES = [400, 800, 1200, 1600];
+// Indexed by lines cleared, like TSPIN_SCORES: 0 lines, single, double.
 const TSPIN_MINI_SCORES = [100, 200, 400, 0];
 
 /** Deterministic PRNG so a generation can be replayed exactly. */
@@ -143,12 +144,10 @@ export class Tetris {
     this._gravityAcc = 0;
     this._lockAcc = 0;
     this._lockResets = 0;
-    // Block out: the new piece has nowhere to stand.
-    if (this.collides(this.active)) {
-      this.active.y -= 1; // allow it to be drawn poking out of the top
-      if (this.collides(this.active)) this.active.y += 1;
-      this.over = true;
-    }
+    // Block out: the new piece has nowhere to stand. It stays at its spawn
+    // square rather than being nudged upwards, so a renderer never draws a
+    // piece sitting inside the stack.
+    if (this.collides(this.active)) this.over = true;
     return this.active;
   }
 
@@ -236,9 +235,14 @@ export class Tetris {
   hardDrop() {
     if (this.over || !this.active) return null;
     const target = this.ghostY();
-    this.score += 2 * (target - this.active.y);
+    const distance = target - this.active.y;
+    this.score += 2 * distance;
     this.active.y = target;
-    this._lastMoveWasRotation = false;
+    // Only an actual fall cancels a spin. A rotation that kicks the piece
+    // straight into its resting place leaves nothing to drop, and clearing the
+    // flag unconditionally here meant no T-spin was ever credited: every path
+    // from legalPlacements() ends in a hard drop.
+    if (distance > 0) this._lastMoveWasRotation = false;
     return this.lock();
   }
 
@@ -279,12 +283,17 @@ export class Tetris {
       if (this._lockAcc >= this.lockDelayMs) this.lock();
       return;
     }
-    this._lockAcc = 0;
     this._gravityAcc += dtMs;
     const stepMs = gravityMs(this.level);
     while (this._gravityAcc >= stepMs && !this.isGrounded()) {
       this._gravityAcc -= stepMs;
       this.softDrop(false);
+      // Only falling a row earns a fresh lock delay and new resets. Clearing
+      // the timer merely for being airborne let a piece rotate in a notch
+      // forever: a T is ungrounded in one rotation and grounded in the next,
+      // so spinning it reset the timer every few frames, around the cap.
+      this._lockAcc = 0;
+      this._lockResets = 0;
     }
   }
 
@@ -303,11 +312,15 @@ export class Tetris {
     const cells = this.cellsOf(piece);
     const spin = this._detectTSpin(piece);
 
-    // Lock out: the piece came to rest entirely above the playfield.
-    if (cells.every(([, y]) => y < 0)) {
+    // Lock out: any cell coming to rest above the playfield means the stack
+    // has reached the ceiling. The field has no buffer rows above row 0, so
+    // those cells cannot be stored; ending the game is the honest outcome,
+    // where writing only the part that fits would silently delete blocks.
+    if (cells.some(([, y]) => y < 0)) {
       this.over = true;
       this.active = null;
-      return { lines: 0, rows: [], spin, lockOut: true, score: 0 };
+      this.lastClear = { lines: 0, rows: [], spin, lockOut: true, score: 0 };
+      return this.lastClear;
     }
 
     writeCells(this.cells, this.width, cells, PIECE_ID[piece.name]);
@@ -334,7 +347,7 @@ export class Tetris {
     if (cleared > 0) {
       let base;
       if (spin === 'full') base = TSPIN_SCORES[cleared];
-      else if (spin === 'mini') base = TSPIN_MINI_SCORES[cleared - 1];
+      else if (spin === 'mini') base = TSPIN_MINI_SCORES[cleared];
       else base = LINE_SCORES[cleared];
       if (difficult && this.backToBack) base = Math.floor(base * 1.5);
       this.score += base * this.level;
@@ -532,6 +545,13 @@ export class Tetris {
       previewCount: this.previewCount,
       lockDelayMs: this.lockDelayMs,
       maxLockResets: this.maxLockResets,
+      // Without these a resumed game loses T-spin credit for a piece already
+      // rotated into place, and hands back lock resets it had spent.
+      lastMoveWasRotation: this._lastMoveWasRotation,
+      lastKickIndex: this._lastKickIndex,
+      gravityAcc: this._gravityAcc,
+      lockAcc: this._lockAcc,
+      lockResets: this._lockResets,
     });
   }
 
@@ -565,6 +585,11 @@ export class Tetris {
     this.lastClear = s.lastClear;
     this.stats = { ...s.stats, clears: s.stats.clears.slice() };
     if (typeof s.rngState === 'number') this.rng = mulberry32(s.rngState);
+    this._lastMoveWasRotation = s.lastMoveWasRotation ?? false;
+    this._lastKickIndex = s.lastKickIndex ?? 0;
+    this._gravityAcc = s.gravityAcc ?? 0;
+    this._lockAcc = s.lockAcc ?? 0;
+    this._lockResets = s.lockResets ?? 0;
   }
 
   /** Independent copy; shares nothing with the original. */
