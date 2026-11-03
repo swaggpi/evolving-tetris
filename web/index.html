@@ -8,7 +8,8 @@
 </head>
 <body>
 <header>
-  <h1>TETRIS <span>/ natural selection</span></h1>
+  <h1>Tetris <span>/ natural selection</span></h1>
+  <a class="back" href="/">&larr; lassemaile.de</a>
 </header>
 
 <nav role="tablist">
@@ -52,7 +53,7 @@
 
     <div class="stats" style="margin-bottom:16px">
       <div class="stat"><small>generation</small><b id="st-gen">0</b></div>
-      <div class="stat good"><small>best ever (lines)</small><b id="st-best">—</b></div>
+      <div class="stat good"><small>best ever</small><b id="st-best">—</b></div>
       <div class="stat hot"><small>best this gen</small><b id="st-genbest">—</b></div>
       <div class="stat"><small>population mean</small><b id="st-mean">—</b></div>
       <div class="stat"><small>median</small><b id="st-median">—</b></div>
@@ -65,7 +66,7 @@
     <div class="train-grid">
       <div class="panel">
         <h2>this generation, live</h2>
-        <p class="note" style="margin:-4px 0 12px">Genomes from the current population, on the seed the workers are scoring. Gold = round leader.</p>
+        <p class="note" style="margin:-4px 0 12px">Genomes from the current population, on the seed the workers are scoring. Highlighted = round leader.</p>
         <div class="wall" id="wall"></div>
       </div>
 
@@ -73,9 +74,9 @@
         <div class="panel">
           <h2>lines cleared per generation</h2>
           <div class="legend">
-            <span><i style="background:#ffd400"></i>best</span>
-            <span><i style="background:#2ad4de"></i>mean</span>
-            <span><i style="background:#a855f7"></i>median</span>
+            <span><i style="background:#e8c07d"></i>best</span>
+            <span><i style="background:#8fdcb4"></i>mean</span>
+            <span><i style="background:#b9a6f7"></i>median</span>
           </div>
           <canvas id="chart" width="420" height="190"></canvas>
           <h2 style="margin:16px 0 8px">population fitness, sorted</h2>
@@ -83,7 +84,7 @@
         </div>
 
         <div class="panel">
-          <h2>all-time champion <span id="champ-label" style="color:var(--gold)"></span></h2>
+          <h2>all-time champion <span id="champ-label" style="color:var(--amber)"></span></h2>
           <div class="champion-wrap">
             <canvas class="board" id="champ-board" width="180" height="360"></canvas>
             <div class="stats" style="flex:1;grid-template-columns:1fr">
@@ -115,6 +116,7 @@
             <option value="14">slow</option>
             <option value="30" selected>normal</option>
             <option value="90">fast</option>
+            <option value="400">blitz</option>
           </select>
         </label>
         <button class="action primary" id="fo-start">fight</button>

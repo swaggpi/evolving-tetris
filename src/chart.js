@@ -1,7 +1,7 @@
 // Minimal canvas charts: a line plot and a bar strip.
 
-const AXIS = 'rgba(255,255,255,0.13)';
-const TEXT = 'rgba(255,255,255,0.5)';
+const AXIS = 'rgba(236,233,245,0.12)';
+const TEXT = 'rgba(143,138,163,0.95)';
 const FONT = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 
 /**
@@ -56,7 +56,7 @@ export function drawLineChart(ctx, series, opts = {}) {
 /** Fitness sorted high to low; the distribution tightens as it converges. */
 export function drawBars(ctx, values, opts = {}) {
   const { width: w, height: h } = ctx.canvas;
-  const { color = '#2ad4de', highlight = '#ffd400' } = opts;
+  const { color = '#b9a6f7', highlight = '#e8c07d' } = opts;
   ctx.clearRect(0, 0, w, h);
   if (values.length === 0) return;
 

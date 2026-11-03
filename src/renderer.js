@@ -11,8 +11,8 @@ const COLOR_BY_ID = Object.fromEntries(
   Object.entries(PIECE_COLORS).map(([name, color]) => [PIECE_ID[name], color]),
 );
 
-const EMPTY = '#0d1117';
-const GRID = 'rgba(255,255,255,0.045)';
+const EMPTY = '#0b0b10';
+const GRID = 'rgba(236,233,245,0.04)';
 
 /** Pixel size of one cell that fits `state` into the canvas. */
 export function fitCell(canvas, state) {

@@ -1,4 +1,4 @@
-// UI wiring. Game logic lives in ../src.
+// UI wiring. Game logic lives in the src/ modules.
 
 import { drawBoard, drawPiece } from '../src/renderer.js';
 import { drawBars, drawLineChart, formatShort } from '../src/chart.js';
@@ -37,7 +37,7 @@ let trainer = null;
 let wall = [];
 let wallGeneration = -1;
 let champion = null;
-let championGeneration = -1;
+let championId = null;
 let genTimes = [];
 
 function readConfig() {
@@ -100,9 +100,9 @@ function onGeneration(stats, t) {
 function drawHistory(t) {
   const h = t.ga.history;
   drawLineChart($('chart').getContext('2d'), [
-    { label: 'best', color: '#ffd400', values: h.map((s) => s.bestLines) },
-    { label: 'mean', color: '#2ad4de', values: h.map((s) => s.meanFitness) },
-    { label: 'median', color: '#a855f7', values: h.map((s) => s.medianLines) },
+    { label: 'best', color: '#e8c07d', values: h.map((s) => s.bestLines) },
+    { label: 'mean', color: '#8fdcb4', values: h.map((s) => s.meanFitness) },
+    { label: 'median', color: '#b9a6f7', values: h.map((s) => s.medianLines) },
   ]);
   drawBars($('bars').getContext('2d'), t.ga.lastFitness);
 }
@@ -145,18 +145,26 @@ function syncWall() {
   });
 }
 
+/**
+ * The champion board shows the best genome available: this run's champion once
+ * there is one, otherwise the shipped pretrained weights, so the page plays
+ * good Tetris before the visitor has trained anything.
+ */
 function syncChampion() {
-  if (!trainer?.best) return;
-  const stale = championGeneration !== trainer.best.generation;
-  if (!stale && champion && !champion.done) return;
-  championGeneration = trainer.best.generation;
-  $('champ-label').textContent = `gen ${trainer.best.generation}`;
+  const source = trainer?.best
+    ? { weights: trainer.best.weights, id: `gen-${trainer.best.generation}`, label: `gen ${trainer.best.generation}` }
+    : (pretrained && { weights: pretrained.weights, id: 'pretrained', label: `pretrained · gen ${pretrained.generation}` });
+  if (!source) return;
+  if (championId === source.id && champion && !champion.done) return;
+
+  championId = source.id;
+  $('champ-label').textContent = source.label;
   // Same lookahead the genome was selected under: a showcase that searched
   // deeper than training would flatter the champion.
-  champion = new Spectator(trainer.best.weights, {
+  champion = new Spectator(source.weights, {
     seed: (Math.random() * 2 ** 31) >>> 0,
     movesPerSecond: 34,
-    lookahead: trainer.config.lookahead,
+    lookahead: trainer?.config.lookahead ?? 0,
   });
 }
 
@@ -183,7 +191,7 @@ function renderTrainTab(dt) {
     $('champ-lines').textContent = champion.game.lines;
     $('champ-score').textContent = formatShort(champion.game.score);
     $('champ-pieces').textContent = champion.pieces;
-    if (champion.done) championGeneration = -1; // force a fresh game next frame
+    if (champion.done) championId = null; // force a fresh game next frame
   }
 }
 
@@ -210,7 +218,7 @@ $('btn-reset').addEventListener('click', async () => {
   genTimes = [];
   wall = [];
   wallGeneration = -1;
-  championGeneration = -1;
+  championId = null;
   champion = null;
   trainer = buildTrainer({ resume: false });
   drawHistory(trainer);
