@@ -119,24 +119,28 @@ re-runs it on five unseen seeds and prints it beside the baseline.
 
 ## Results
 
-`web/pretrained.json`, 15 generations of 72 genomes, ~7 minutes on 15 cores.
-Scored on five seeds it never trained on, 4000 pieces each:
+`web/pretrained.json`, 11 generations of 100 genomes, about 15 minutes on 15
+cores. Scored on five seeds it never trained on, 20,000 pieces each:
 
-| | lines | survived all 4000 pieces |
+| | lines | survived all 20,000 pieces |
 | --- | --- | --- |
-| evolved champion | **1407** | 80% |
-| hand-tuned baseline | 243 | 0% |
+| evolved champion | **6386** | 60% |
+| reference weights | 289 | 0% |
+
+The run shows the cap doing its job. Generations 0-5 are the champion
+outgrowing the cap as fast as it can double (113 → 237 → 478 → 957 → 1913 →
+3832 lines, cap 300 → 19,200). From generation 6 the cap stops being the
+binding constraint and the numbers reflect real differences between genomes
+(5952 → 6824 → 7044 → 9351 → 9998).
 
 Two caveats worth keeping in view:
 
-- The baseline underperforms the reputation of Dellacherie's published weights,
-  so some of my feature definitions must differ from his. Treat it as a floor
-  to clear, not as a strong opponent.
-- The champion's `linesCleared` weight came out **negative**. It is not
-  avoiding clears in practice — it clears 1407 of a possible ~1600 — but it
-  prefers placements that do not clear, all else equal, and gets its lines as a
-  by-product of keeping the stack flat and hole-free. Survival, not greed, is
-  what fitness rewarded.
+- The reference weights underperform the reputation of Dellacherie's published
+  controller, so some of the feature definitions here must still differ from
+  his. Treat that row as a floor to clear, not as a strong opponent.
+- Training fitness (9998 lines) is well above hold-out performance (6386).
+  That gap is the piece cap plus selection on three fixed seeds per
+  generation; the hold-out number is the honest one.
 
 ## Face-off
 

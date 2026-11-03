@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "featureNames": [
     "landingHeight",
     "erodedPieceCells",
@@ -12,155 +12,145 @@
     "maxHeight",
     "linesCleared"
   ],
-  "trainedAt": "2026-11-03T10:06:58.380Z",
+  "trainedAt": "2026-11-03T10:34:55.692Z",
   "config": {
-    "populationSize": 72,
+    "populationSize": 100,
     "gamesPerGenome": 3,
-    "maxPieces": 800,
+    "maxPieces": 300,
     "lookahead": 0,
     "seed": 1234
   },
-  "generations": 15,
-  "generation": 9,
+  "generations": 11,
+  "generation": 10,
   "weights": [
-    -0.2411803065928769,
-    -0.1781489336156887,
-    -0.4983284486501422,
-    -0.09636106659241704,
-    -0.5447189525216293,
-    -0.3172972480328595,
-    -0.1468693469199272,
-    0.0993157322933078,
-    0.0672378461385025,
-    -0.46810991308665895
+    -0.18338857910346998,
+    -0.13152707541827,
+    -0.766053526464545,
+    -0.18773837921098088,
+    -0.024814170743917785,
+    -0.251290714189364,
+    -0.14511101546684999,
+    0.18182567178282247,
+    0.07098009902950587,
+    -0.45173756845535123
   ],
-  "trainingLines": 319,
+  "trainingLines": 9998.333333333334,
   "holdout": {
     "seeds": 5,
-    "maxPieces": 4000,
-    "lines": 1407,
-    "survivalRate": 0.8
+    "maxPieces": 20000,
+    "lines": 6386.2,
+    "survivalRate": 0.6
   },
   "history": [
     {
       "generation": 0,
-      "bestFitness": 310.9844683333333,
-      "bestLines": 310.3333333333333,
-      "meanFitness": 9.057768337962962,
+      "bestFitness": 113.42690666666667,
+      "bestLines": 113.33333333333333,
+      "meanFitness": 4.509609966666665,
       "medianLines": 0,
-      "sigma": 0.2
+      "sigma": 0.2,
+      "maxPieces": 600,
+      "saturated": true
     },
     {
       "generation": 1,
-      "bestFitness": 313.65711366666665,
-      "bestLines": 313,
-      "meanFitness": 50.422023888888866,
-      "medianLines": 1,
-      "sigma": 0.199
+      "bestFitness": 237.39403866666666,
+      "bestLines": 237,
+      "meanFitness": 28.796519936666645,
+      "medianLines": 2,
+      "sigma": 0.199,
+      "maxPieces": 1200,
+      "saturated": true
     },
     {
       "generation": 2,
-      "bestFitness": 318.37726833333335,
-      "bestLines": 317.6666666666667,
-      "meanFitness": 178.19573445833328,
-      "medianLines": 234.66666666666666,
-      "sigma": 0.19800500000000001
+      "bestFitness": 479.540695,
+      "bestLines": 478,
+      "meanFitness": 174.5049297966667,
+      "medianLines": 105.66666666666667,
+      "sigma": 0.19800500000000001,
+      "maxPieces": 2400,
+      "saturated": true
     },
     {
       "generation": 3,
-      "bestFitness": 319.31040633333333,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 266.6653500833333,
-      "medianLines": 282.3333333333333,
-      "sigma": 0.197014975
+      "bestFitness": 962.9943153333334,
+      "bestLines": 957.3333333333334,
+      "meanFitness": 423.7798986766665,
+      "medianLines": 383.6666666666667,
+      "sigma": 0.197014975,
+      "maxPieces": 4800,
+      "saturated": true
     },
     {
       "generation": 4,
-      "bestFitness": 319.34257533333334,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 274.5323616898148,
-      "medianLines": 310.6666666666667,
-      "sigma": 0.19602990012500002
+      "bestFitness": 1936.2022126666666,
+      "bestLines": 1913,
+      "meanFitness": 859.23242224,
+      "medianLines": 786.6666666666666,
+      "sigma": 0.19602990012500002,
+      "maxPieces": 9600,
+      "saturated": true
     },
     {
       "generation": 5,
-      "bestFitness": 319.3443876666667,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 268.0237046435184,
-      "medianLines": 313,
-      "sigma": 0.19504975062437502
+      "bestFitness": 3924.9224560000002,
+      "bestLines": 3832.3333333333335,
+      "meanFitness": 1167.71545754,
+      "medianLines": 882.6666666666666,
+      "sigma": 0.19504975062437502,
+      "maxPieces": 19200,
+      "saturated": true
     },
     {
       "generation": 6,
-      "bestFitness": 318.99332499999997,
-      "bestLines": 318.3333333333333,
-      "meanFitness": 275.7408019953703,
-      "medianLines": 311.6666666666667,
-      "sigma": 0.19407450187125314
+      "bestFitness": 6213.353078333333,
+      "bestLines": 5952.333333333333,
+      "meanFitness": 1614.2151920166662,
+      "medianLines": 1331,
+      "sigma": 0.19407450187125314,
+      "maxPieces": 19200,
+      "saturated": false
     },
     {
       "generation": 7,
-      "bestFitness": 319.3414396666667,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 281.84478990740735,
-      "medianLines": 313.6666666666667,
-      "sigma": 0.19310412936189686
+      "bestFitness": 7125.562027666666,
+      "bestLines": 6824.333333333333,
+      "meanFitness": 2300.4823465199993,
+      "medianLines": 1889.6666666666667,
+      "sigma": 0.19310412936189686,
+      "maxPieces": 19200,
+      "saturated": false
     },
     {
       "generation": 8,
-      "bestFitness": 319.35163833333337,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 286.37166745370365,
-      "medianLines": 314.3333333333333,
-      "sigma": 0.19213860871508737
+      "bestFitness": 7365.6703953333335,
+      "bestLines": 7044,
+      "meanFitness": 2334.0781307633342,
+      "medianLines": 2024.6666666666667,
+      "sigma": 0.19213860871508737,
+      "maxPieces": 25000,
+      "saturated": true
     },
     {
       "generation": 9,
-      "bestFitness": 319.67427333333336,
-      "bestLines": 319,
-      "meanFitness": 290.71986380092596,
-      "medianLines": 315.6666666666667,
-      "sigma": 0.19117791567151193
+      "bestFitness": 9926.219756333334,
+      "bestLines": 9351.333333333334,
+      "meanFitness": 2976.2462389033335,
+      "medianLines": 2234,
+      "sigma": 0.19117791567151193,
+      "maxPieces": 25000,
+      "saturated": true
     },
     {
       "generation": 10,
-      "bestFitness": 319.661335,
-      "bestLines": 319,
-      "meanFitness": 289.65011026851846,
-      "medianLines": 315.3333333333333,
-      "sigma": 0.19022202609315436
-    },
-    {
-      "generation": 11,
-      "bestFitness": 319.3379913333334,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 286.88941309259275,
-      "medianLines": 316.3333333333333,
-      "sigma": 0.18927091596268858
-    },
-    {
-      "generation": 12,
-      "bestFitness": 319.65814766666665,
-      "bestLines": 319,
-      "meanFitness": 277.7162721898148,
-      "medianLines": 316,
-      "sigma": 0.18832456138287512
-    },
-    {
-      "generation": 13,
-      "bestFitness": 319.348494,
-      "bestLines": 318.6666666666667,
-      "meanFitness": 289.7209044351851,
-      "medianLines": 315.3333333333333,
-      "sigma": 0.18738293857596075
-    },
-    {
-      "generation": 14,
-      "bestFitness": 319.657044,
-      "bestLines": 319,
-      "meanFitness": 296.309674949074,
-      "medianLines": 316.3333333333333,
-      "sigma": 0.18644602388308096
+      "bestFitness": 10648.725759666668,
+      "bestLines": 9998.333333333334,
+      "meanFitness": 4029.289838856666,
+      "medianLines": 3712,
+      "sigma": 0.19022202609315436,
+      "maxPieces": 25000,
+      "saturated": true
     }
   ]
 }
