@@ -30,7 +30,7 @@
     <p class="readout">
       <span class="readout-line">Generation <b id="r-gen">1</b></span>
       <span class="readout-line">Best score <b id="r-best">—</b></span>
-      <span class="readout-line"><b id="r-alive">—</b> <i>of</i> <b id="r-pop">—</b> <i>still playing</i></span>
+      <span class="readout-line">Average <b id="r-avg">—</b></span>
     </p>
 
     <p class="solved" id="solved" hidden></p>
@@ -99,6 +99,7 @@
 
     <div class="arena">
       <canvas id="arena-board"></canvas>
+      <canvas id="arena-3d" hidden></canvas>
       <div class="arena-scores">
         <p class="score" id="score-left"><b>0</b> <i>points</i><span id="name-left">Left</span></p>
         <p class="score" id="score-right"><b>0</b> <i>points</i><span id="name-right">Right</span></p>
@@ -112,44 +113,70 @@
     <h2>How it works</h2>
     <div class="prose">
       <p>
-        Nobody taught this bot to play. It was given a way to judge a board &mdash; count the
-        holes, the bumps, how high the stack is, how deep the wells run &mdash; and ten numbers
-        saying how much each of those matters. Those ten numbers are the whole player.
+        A player here is ten numbers. Each one weights a measurement of the board &mdash;
+        covered holes, the bumps between column heights, the total stack height, how deep
+        the wells run, how many rows the piece just erased, and so on. To take a turn the
+        bot generates every placement the falling piece can reach, scores the resulting
+        board as the dot product of those ten weights with those ten measurements, and
+        takes the highest. Nothing looks ahead to the next piece. That is the whole
+        player: ten numbers and an argmax.
       </p>
       <p>
-        A generation is <b id="x-pop">48</b> players with different numbers, each handed the
-        identical sequence of pieces so luck cannot decide it. They all play until they
-        top out. The ones that <b>scored</b> highest become parents: their numbers are
-        averaged, weighted towards the better parent, and nudged at random. That makes the
-        next generation. Repeat.
+        &ldquo;Every placement it can reach&rdquo; is doing real work. The 2D search is a
+        breadth-first walk over (rotation, column, row) using the actual move rules, so
+        tucks and spin placements under an overhang are included, not just
+        rotate-then-drop. Each result carries the moves that reach it, and those moves are
+        replayed to place the piece &mdash; which is why what you watch and what training
+        measured can never disagree.
       </p>
       <p>
-        Scoring is the real thing: 100 for one line, 300 for two, 500 for three and
-        <b>800 for a tetris</b>, doubled again by combos and back-to-backs, all multiplied
-        by the level. So selecting on score and not on lines pushes the bot towards
-        patience &mdash; digging a well and waiting for an I piece beats clearing singles.
-        The counter stops at <b>100,000,000</b>. Nothing can score past it, so a bot that
-        reaches it has won outright and training stops there.
+        A generation is <b id="x-pop">48</b> of these weight vectors. Every one plays the
+        same seeded piece sequence, so differences between them are judgement and not
+        luck. The best become parents: two are drawn by a three-way tournament, averaged
+        with the fitter one weighted more heavily, and each number is then nudged by
+        Gaussian noise whose spread decays as the run settles. A few elites are copied
+        through untouched, so the champion can never get worse. Genomes are normalised to
+        unit length, because only the direction of the vector matters when you are ranking
+        placements &mdash; that also keeps mutations comparable between genomes.
       </p>
       <p>
-        Early rounds are a massacre &mdash; most players flood their board within a few dozen
-        pieces. Within a handful of generations something that plays respectably appears,
-        and it was never designed, only selected.
+        Fitness is <b>score multiplied by points per piece</b>, not score alone. Scoring is
+        the real thing: 100 for one row, 300, 500, and 800 for a tetris, with combos,
+        back-to-backs and T-spins, all times the level. Multiplying by the rate pushes the
+        bot towards patience, because a tetris pays eight times what the same four rows
+        pay cleared one at a time. Subtracting elapsed time would have been the obvious
+        way to say &ldquo;faster&rdquo;, and it is a trap: a genome scoring nothing
+        maximises <i>score &minus; time</i> by topping out immediately. Multiplying can
+        never reward dying.
+      </p>
+      <p>
+        Games are capped at a number of pieces, and that cap is not fixed. A competent
+        genome stops dying almost at once, and its games then end because the budget ran
+        out rather than because it played badly &mdash; so a better genome has no way to
+        show it and selection stalls. The cap doubles whenever most of the champion's
+        games survive to the end of it. The score counter stops at <b>100,000,000</b>;
+        nothing can score past that, so a run that reaches it has been won and training
+        halts there.
       </p>
       <p id="about-3d" hidden>
-        The <b>3D</b> switch puts the same machinery in a 10&times;10&times;16 well. A whole
-        horizontal <b>plane</b> must fill before it clears &mdash; a hundred cubes, so
-        twenty-five pieces at best &mdash; and the pieces are the eight <b>tetracubes</b>.
-        Five are the tetrominoes you know, except that L and J, and S and Z, are one
-        piece each here: in three dimensions you can simply turn them over. The other
-        three only exist in 3D, a tripod and a pair of screws that are mirror images.
-        Drag the well to look around it.
+        The <b>3D</b> switch puts the same machinery in a 10&times;10&times;16 well where a
+        whole horizontal <b>plane</b> must fill before it clears &mdash; a hundred cubes,
+        so twenty-five pieces at best. The pieces are the eight <b>tetracubes</b>, derived
+        by growing polycubes and keeping one per rotation class rather than being typed in
+        by hand. Five are the tetrominoes you know, except that L and J, and S and Z, are
+        a single piece each here: in three dimensions you turn them over. The other three
+        exist only in 3D &mdash; a tripod and a chiral pair of screws. With 24 orientations
+        in a 10-wide well a piece has around 970 placements against 34 in 2D, which makes
+        3D far harder for a person and <b>easier</b> for the bot. Drag any well to look
+        around it.
       </p>
       <p class="footnote">
-        All of it runs on your machine, in background threads so the animation stays smooth.
-        Nothing is uploaded, and your progress is saved in this browser so you can come back to it.
+        Everything runs on your machine. Scoring a generation is spread across Web Workers
+        &mdash; the effort dial sets how many cores they may use &mdash; while the page
+        itself only draws, and the agent's search for the well on screen is spread across
+        frames against a time budget so the animation keeps its frame. Nothing is
+        uploaded, and the run is checkpointed to this browser so you can come back to it.
       </p>
-    </div>
   </section>
 </main>
 

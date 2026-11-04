@@ -103,6 +103,7 @@ export class GA {
       maxedOut: (champion.maxedOutRate ?? 0) > 0,
       meanFitness: results.reduce((a, r) => a + r.fitness, 0) / results.length,
       medianLines: ranked[Math.floor(ranked.length / 2)].lines,
+      meanScore: results.reduce((a, r) => a + (r.score ?? 0), 0) / results.length,
       sigma: this.sigma,
       maxPieces: this.config.maxPieces,
       saturated,

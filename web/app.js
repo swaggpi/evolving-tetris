@@ -189,13 +189,18 @@ function layout() {
   $('field').hidden = solidMode;
   $('wells-3d').hidden = !solidMode;
   for (const overlay of document.querySelectorAll('.overlay')) overlay.hidden = solidMode;
-  // The arena is a two-dimensional match, so the switch belongs to training.
-  $('toggle-3d-label').hidden = view !== 'watch';
+  $('toggle-3d-label').hidden = false;
+  $('arena-board').hidden = solidMode;
+  $('arena-3d').hidden = !solidMode;
+  // The opponents differ by dimension, so the list is rebuilt on every change
+  // of either, not only when the arena is opened.
+  if (view === 'fight') fillOpponents();
 
   const t = active();
   if (t) {
     $('r-gen').textContent = t.generation + 1;
     $('r-best').textContent = t.best ? num(t.best.score) : '—';
+    $('r-avg').textContent = num(t.ga.history.at(-1)?.meanScore ?? 0);
     paintRibbon(t);
   }
 }
@@ -227,6 +232,11 @@ $('effort').addEventListener('input', describeEffort);
 $('toggle-3d').addEventListener('change', (event) => {
   mode = event.target.checked ? '3d' : '2d';
   saveSettings({ solid: mode === '3d' });
+  // A match in the other dimension cannot carry over.
+  if (fight && !!fight.solid !== (mode === '3d')) {
+    fight = null;
+    $('fo-verdict').textContent = '';
+  }
   retune();
   layout();
 });
@@ -314,6 +324,9 @@ function onGeneration(stats, t) {
   $('r-gen').textContent = t.generation + 1;
   if (mode === '3d' && t.best && t.best.weights !== solid.best) {
     solid.best = t.best.weights;
+    solid.archive.push({ generation: t.best.generation + 1, weights: t.best.weights, score: t.best.score });
+    if (solid.archive.length > 8) solid.archive.splice(1, 1); // thin the middle, keep the first
+
     // The open scan belongs to the previous genome; start the next piece with
     // the new one rather than finishing someone else's decision.
     solid.chooser = null;
@@ -331,6 +344,7 @@ function onGeneration(stats, t) {
     $('progress-fill').style.width = '100%';
   }
   $('r-best').textContent = t.best ? num(t.best.score) : '—';
+  $('r-avg').textContent = num(stats.meanScore ?? 0);
   if (t.best) store.record({ ...t.best, label: `generation ${t.best.generation + 1}` });
   describeEffort();
   paintRibbon(t);
@@ -377,9 +391,6 @@ function newTile(index) {
 function syncField(dt) {
   if (!trainer) return;
   if (field.length !== ON_SCREEN) field = Array.from({ length: ON_SCREEN }, (_, i) => newTile(i));
-  // Set every frame, not only when the field is rebuilt: switching back from
-  // 3D leaves the readout showing the three wells it had on screen there.
-  $('r-pop').textContent = ON_SCREEN;
   field.forEach((slot, i) => {
     if (!slot.spectator.done) return;
     slot.deadFor += dt;
@@ -456,7 +467,6 @@ function renderWatch(dt) {
     });
   });
   paint('field', boards, 4);
-  $('r-alive').textContent = alive;
 
   if (champion) {
     champion.advance(dt);
@@ -493,6 +503,8 @@ $('btn-restart').addEventListener('click', () => {
     solid.best = null;
     solid.champGame = null;
     solid.wells = [];
+    solid.displaySeed = null;
+    solid.archive = [];
     initSolid();
   } else {
     trainer?.cancel();
@@ -508,6 +520,7 @@ $('btn-restart').addEventListener('click', () => {
 
   $('r-gen').textContent = '1';
   $('r-best').textContent = '—';
+  $('r-avg').textContent = '—';
   $('progress-fill').style.width = '0%';
   $('progress-text').textContent = 'Scoring generation 1';
   $('progress-best').textContent = '';
@@ -542,10 +555,15 @@ const SPEEDS = [
 
 const currentSpeed = () => SPEEDS[Number($('fo-speed').value)] ?? SPEEDS[0];
 
+// How long a 3D match takes over a piece, per notch of the same dial. The
+// last notch decides a piece every frame.
+const SOLID_SPEED_MS = [520, 300, 170, 95, 50, 25, 0];
+const solidPieceMs = () => SOLID_SPEED_MS[Number($('fo-speed').value)] ?? SOLID_SPEED_MS[0];
+
 function applySpeed() {
   const speed = currentSpeed();
   $('fo-speed-label').textContent = speed.label;
-  if (!fight) return;
+  if (!fight || fight.solid) return;
   for (const side of ['left', 'right']) {
     const fighter = fight[side];
     // Only the bots: a human plays at human speed whatever the dial says.
@@ -558,6 +576,13 @@ function applySpeed() {
 $('fo-speed').addEventListener('input', applySpeed);
 
 function fighterOptions() {
+  if (mode === '3d') {
+    const options = solid.archive.map((entry) => ({
+      value: `g${entry.generation}`,
+      label: `Generation ${entry.generation} · ${num(entry.score)}`,
+    }));
+    return options.length ? options.reverse() : [{ value: 'none', label: 'train a generation first' }];
+  }
   const options = [{ value: HUMAN, label: 'You' }];
   if (trainer?.best) options.push({ value: 'champion', label: `Champion · generation ${trainer.best.generation + 1}` });
   if (pretrained) options.push({ value: 'pretrained', label: 'The bot this page shipped with' });
@@ -582,6 +607,7 @@ function fillOpponents() {
 }
 
 function weightsFor(value) {
+  if (mode === '3d') return solid.archive.find((e) => `g${e.generation}` === value)?.weights;
   if (value === 'champion') return trainer?.best?.weights;
   if (value === 'pretrained') return pretrained?.weights;
   return store.get(value)?.weights;
@@ -604,7 +630,104 @@ function buildFighter(side, seed) {
 const gameOf = (fighter) => fighter.runner.game;
 const finished = (fighter) => (fighter.kind === HUMAN ? fighter.runner.game.over : fighter.runner.done);
 
+/** A 3D match: two genomes, one well each, the same pieces. */
+function startSolidFight() {
+  const seed = (Math.random() * 1e6) | 0;
+  const build = (side) => {
+    const select = $(`fo-${side}`);
+    const weights = weightsFor(select.value);
+    $(`name-${side}`).textContent = select.selectedOptions[0]?.textContent ?? '—';
+    if (!weights) return null;
+    return {
+      kind: 'bot',
+      weights: Float64Array.from(weights),
+      game: new Tetris3D({ seed }),
+      chooser: null,
+      elapsed: 0,
+    };
+  };
+
+  const left = build('left');
+  const right = build('right');
+  if (!left || !right) {
+    $('fo-verdict').textContent = 'No trained 3D players yet — let a generation or two run first.';
+    return;
+  }
+  if (solid.arenaCameras.length !== 2) solid.arenaCameras = [newCamera(0.6), newCamera(1.3)];
+  for (const id of ['score-left', 'score-right']) $(id).classList.remove('winner');
+  $('fo-verdict').textContent = '';
+  fight = { left, right, over: false, solid: true };
+}
+
+function renderSolidFight(dt) {
+  const spin = dt * 0.00032;
+  for (const camera of solid.arenaCameras) if (camera.spin) camera.angle += spin;
+
+  for (const side of ['left', 'right']) {
+    const fighter = fight[side];
+    if (fighter.game.over || dt === 0) continue;
+    if (!fighter.chooser) {
+      fighter.chooser = createChooser3D(fighter.game, fighter.weights);
+      fighter.elapsed = 0;
+    }
+    fighter.elapsed += dt;
+    const pace = solidPieceMs();
+    const placement = fighter.chooser.advanceTo(pace === 0 ? 1 : fighter.elapsed / pace);
+    if (fighter.chooser.done) {
+      fighter.chooser = null;
+      if (placement) fighter.game.applyPlacement(placement);
+      else fighter.game.over = true;
+    }
+  }
+
+  if (solid.arenaPainter === undefined) {
+    solid.arenaPainter = createWellPainter($('arena-3d')) ?? null;
+    if (solid.arenaPainter) {
+      attachDrag($('arena-3d'), (event, canvas) => solid.arenaCameras[event.offsetX < canvas.clientWidth / 2 ? 0 : 1]);
+    }
+  }
+
+  const width = Math.max(280, Math.min(620, document.querySelector('main').clientWidth * 0.46));
+  if (solid.arenaPainter) {
+    solid.arenaPainter.drawRow(['left', 'right'].map((side, i) => {
+      const state = fight[side].game.getState();
+      if (state.active) state.active.pieceId = PIECE_BY_NAME[state.active.name].id;
+      return {
+        state,
+        angle: solid.arenaCameras[i]?.angle,
+        elevation: solid.arenaCameras[i]?.elevation,
+        colorOf: fight[side].game.over ? () => '#4a4660' : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
+      };
+    }), {
+      angle: 0,
+      elevation: 0.62,
+      colorOf: (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
+      cssWidth: width,
+      cssHeight: Math.round(width / 2 * 1.2),
+      gap: 14,
+    });
+  }
+
+  const l = fight.left.game;
+  const r = fight.right.game;
+  $('score-left').querySelector('b').textContent = num(l.score);
+  $('score-right').querySelector('b').textContent = num(r.score);
+
+  if (!fight.over && l.over && r.over) {
+    fight.over = true;
+    if (l.score === r.score) {
+      $('fo-verdict').textContent = `Dead heat, ${num(l.score)} each.`;
+      return;
+    }
+    const winner = l.score > r.score ? 'left' : 'right';
+    $(`score-${winner}`).classList.add('winner');
+    $('fo-verdict').textContent =
+      `${$(`name-${winner}`).textContent} wins, ${num(Math.max(l.score, r.score))} to ${num(Math.min(l.score, r.score))}.`;
+  }
+}
+
 $('fo-start').addEventListener('click', () => {
+  if (mode === '3d') { startSolidFight(); return; }
   const seed = (Math.random() * 1e6) | 0;
   const left = buildFighter('left', seed);
   const right = buildFighter('right', seed);
@@ -620,6 +743,7 @@ $('fo-start').addEventListener('click', () => {
 
 function renderFight(dt) {
   if (!fight) return;
+  if (fight.solid) { renderSolidFight(dt); return; }
   for (const side of ['left', 'right']) {
     const fighter = fight[side];
     if (finished(fighter)) continue;
@@ -694,6 +818,10 @@ const solid = {
   trainer: null,
   champPainter: undefined,
   rowPainter: null,
+  displaySeed: null,
+  arenaPainter: undefined,
+  arenaCameras: [],
+  archive: [],
   cameras: [],
   champGame: null,
   wells: [],
@@ -772,11 +900,22 @@ function attachDrag(canvas, cameraFor) {
   canvas.addEventListener('pointercancel', release);
 }
 
+/**
+ * One of the three wells on screen.
+ *
+ * All three share a seed, so they genuinely face the same pieces and any
+ * difference between them is the player. Each takes one of the current
+ * population's best genomes at the moment it starts, so a well is never more
+ * than one game behind the run — they cannot all be restarted together every
+ * generation, because a 3D game lasts far longer than a generation takes to
+ * score.
+ */
 function newWell(index) {
   const population = solid.trainer.ga.population;
   return {
-    game: new Tetris3D({ seed: solid.trainer.seeds()[0] }),
+    game: new Tetris3D({ seed: solid.displaySeed }),
     weights: population[index % population.length],
+    generation: solid.trainer.generation + 1,
     deadFor: 0,
     chooser: null,
     elapsed: 0,
@@ -853,6 +992,7 @@ function renderSolid(dt) {
 
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
+    solid.displaySeed ??= (Math.random() * 2 ** 31) >>> 0;
     solid.wells = Array.from({ length: SOLID_ON_SCREEN }, (_, i) => newWell(i));
     // Start them at different angles so three wells do not read as one
     // picture repeated three times.
@@ -902,10 +1042,10 @@ function renderSolid(dt) {
     });
   }
 
-  $('r-alive').textContent = solid.wells.filter((w) => !w.game.over).length;
-  $('r-pop').textContent = SOLID_ON_SCREEN;
+  const generations = [...new Set(solid.wells.map((w) => w.generation))].sort((a, b) => a - b);
+  const from = generations.length === 1 ? `generation ${generations[0]}` : `generations ${generations[0]}\u2013${generations.at(-1)}`;
   $('field-caption').textContent =
-    `${SOLID_ON_SCREEN} players from the live population of ${SOLID_CONFIG.populationSize}, each playing until it tops out`;
+    `The best ${SOLID_ON_SCREEN} of ${from}, all on the same pieces`;
 }
 
 // --------------------------------------------------------- keyboard routing

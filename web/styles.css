@@ -122,7 +122,7 @@ figcaption {
 #champ-origin::before { content: " · "; }
 
 canvas { display: block; }
-#champ-board, #arena-board {
+#champ-board, #arena-board, #arena-3d {
   /* content-box so the 1px border sits outside the width the painter sets;
      with the global border-box the border would eat into the drawing area and
      clip the right and bottom edges of the board. */
@@ -379,8 +379,8 @@ kbd {
   background: rgba(11, 11, 16, 0.85);
   max-width: 100%;
 }
-#well-3d, #wells-3d { cursor: grab; touch-action: none; }
-#well-3d:active, #wells-3d:active { cursor: grabbing; }
+#well-3d, #wells-3d, #arena-3d { cursor: grab; touch-action: none; }
+#well-3d:active, #wells-3d:active, #arena-3d:active { cursor: grabbing; }
 
 .pick input[type="range"] { width: 120px; accent-color: var(--lav); }
 .pick output {

@@ -122,6 +122,11 @@ export class Trainer {
     const { maxPieces, lookahead, useHold, game } = this.ga.config;
     const total = this.ga.population.length;
     this.progress = { done: 0, total, bestScore: 0 };
+    // Announce the start, not only each batch landing. Without this the bar
+    // stayed full from the moment a generation finished until the first
+    // result of the next one arrived — a third of the time in the 3D run,
+    // where a single genome takes seconds.
+    if (this.onProgress) this.onProgress(this.progress, this);
     const epoch = this.epoch;
     const startedAt = performance.now();
 

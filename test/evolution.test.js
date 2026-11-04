@@ -161,3 +161,75 @@ test('a trainer checkpoint resumes the run from storage', async () => {
   assert.equal(resumed.generation, first.generation);
   assert.deepEqual(resumed.ga.genomes(), first.ga.genomes());
 });
+
+test('reaching the score cap stops the run', async () => {
+  // The evaluator claims every genome maxed out the counter.
+  const maxedOut = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      const results = genomes.map(() => ({
+        fitness: 1e12, lines: 0, score: 100_000_000, pieces: 10,
+        survivalRate: 1, maxedOutRate: 1,
+      }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+
+  const trainer = new Trainer({ config: { ...FAST, seed: 4 }, evaluator: maxedOut, storage: null });
+  await trainer.start(5);
+
+  assert.equal(trainer.solved, true, 'the run must be marked solved');
+  assert.equal(trainer.running, false, 'training must stop');
+  assert.equal(trainer.generation, 1, 'it must not run a second generation');
+  assert.equal(trainer.ga.history.at(-1).maxedOut, true, 'the generation reports the max out');
+});
+
+test('a run that never maxes out keeps going', async () => {
+  const ordinary = {
+    size: 1,
+    evaluate: async (genomes) => genomes.map(() => ({
+      fitness: 10, lines: 1, score: 500, pieces: 10, survivalRate: 0, maxedOutRate: 0,
+    })),
+    dispose() {},
+  };
+  const trainer = new Trainer({ config: { ...FAST, seed: 5 }, evaluator: ordinary, storage: null });
+  await trainer.start(3);
+  assert.equal(trainer.solved, false);
+  assert.equal(trainer.generation, 3);
+});
+
+test('each generation reports the average score of its population', () => {
+  const ga = new GA({ ...FAST, populationSize: 4 });
+  const stats = ga.submit([
+    { fitness: 1, lines: 0, score: 100 },
+    { fitness: 2, lines: 0, score: 200 },
+    { fitness: 3, lines: 0, score: 300 },
+    { fitness: 4, lines: 0, score: 400 },
+  ]);
+  assert.equal(stats.meanScore, 250);
+});
+
+test('progress is announced when a generation starts, not only as it lands', async () => {
+  // The bar used to hang full between generations because nothing said one
+  // had begun.
+  const seen = [];
+  const slow = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      const results = genomes.map(() => ({ fitness: 1, lines: 0, score: 1, pieces: 1, survivalRate: 0, maxedOutRate: 0 }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+  const trainer = new Trainer({
+    config: { ...FAST, seed: 6 },
+    evaluator: slow,
+    storage: null,
+    onProgress: (p) => seen.push(p.done),
+  });
+  await trainer.start(2);
+  assert.ok(seen.includes(0), `a generation must announce itself at zero, saw ${JSON.stringify(seen)}`);
+});
