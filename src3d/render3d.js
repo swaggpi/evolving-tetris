@@ -248,7 +248,7 @@ export function createWellPainter(canvas) {
       // Look down into the well at a steep angle, the way Blockout does:
       // from the side you see a silhouette, and the whole point is the floor.
       const centre = [width / 2, depth / 2, height * 0.62];
-      const radius = Math.max(width, depth) * (view.distance ?? 1.95);
+      const radius = Math.max(width, depth) * 1.95;
       const elevation = view.elevation ?? 0.62;
       const eye = [
         centre[0] + Math.cos(view.angle) * radius,
@@ -358,7 +358,6 @@ export function createWellPainter(canvas) {
           colorOf: entry.colorOf ?? view.colorOf,
           angle: entry.angle ?? view.angle,
           elevation: entry.elevation ?? view.elevation,
-          distance: entry.distance ?? view.distance,
         }, { x: i * (each + gap), y: 0, w: each, h: height });
       });
       gl.disable(gl.SCISSOR_TEST);

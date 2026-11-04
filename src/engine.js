@@ -20,7 +20,7 @@ export const Action = {
  * population starts reaching the ceiling every strong genome scores exactly
  * the same and there is nothing left to select between them.
  */
-export const MAX_SCORE = 500_000_000;
+export const MAX_SCORE = 1_000_000_000;
 
 /**
  * What a single game must score to count as solved. Verification asks for

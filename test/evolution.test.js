@@ -301,3 +301,82 @@ test('a champion short of the target is never even checked', async () => {
   assert.equal(verifications, 0, 'verification is expensive and must not run speculatively');
   assert.equal(trainer.solved, false);
 });
+
+test('two games keep separate checkpoints and never overwrite each other', async () => {
+  const memory = new Map();
+  const storage = {
+    getItem: (k) => memory.get(k) ?? null,
+    setItem: (k, v) => memory.set(k, v),
+    removeItem: (k) => memory.delete(k),
+  };
+  const plain = { size: 1, evaluate: async (g) => g.map(() => ({ fitness: 1, lines: 0, score: 1, pieces: 1, survivalRate: 0, maxedOutRate: 0 })), dispose() {} };
+
+  const flat = new Trainer({ config: { ...FAST, seed: 1 }, evaluator: plain, storage });
+  await flat.start(2);
+  const solid = new Trainer({ config: { ...FAST, seed: 2 }, evaluator: plain, storage, storageKey: 'other-game' });
+  await solid.start(4);
+
+  assert.equal(memory.size, 2, 'each game writes its own entry');
+
+  const flatBack = Trainer.load({ evaluator: plain, storage });
+  const solidBack = Trainer.load({ evaluator: plain, storage, storageKey: 'other-game' });
+  assert.equal(flatBack.generation, 2, 'the first run resumes where it stopped');
+  assert.equal(solidBack.generation, 4, 'and so does the second, independently');
+
+  Trainer.clear(storage, 'other-game');
+  assert.ok(Trainer.load({ evaluator: plain, storage }), 'clearing one must leave the other');
+  assert.equal(Trainer.load({ evaluator: plain, storage, storageKey: 'other-game' }), null);
+});
+
+test('suspending frees the workers and voids the generation in flight', async () => {
+  let disposed = 0;
+  let resolveEvaluation;
+  const stalled = {
+    size: 4,
+    evaluate: (genomes) => new Promise((resolve) => {
+      resolveEvaluation = () => resolve(genomes.map(() => ({
+        fitness: 1, lines: 0, score: 1, pieces: 1, survivalRate: 0, maxedOutRate: 0,
+      })));
+    }),
+    dispose() { disposed += 1; },
+  };
+
+  const trainer = new Trainer({ config: { ...FAST, seed: 12 }, evaluator: stalled, storage: null });
+  trainer.start();
+  await new Promise((r) => setTimeout(r, 10));
+
+  trainer.suspend();
+  assert.equal(disposed, 1, 'the pool must be released, not left running');
+  assert.equal(trainer.running, false);
+  assert.equal(trainer.suspended, true);
+
+  // The abandoned generation must not be folded in when it finally answers.
+  resolveEvaluation();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(trainer.generation, 0, 'work from a suspended run is discarded');
+});
+
+test('resuming carries on with the population it had', async () => {
+  const quick = {
+    size: 1,
+    evaluate: async (genomes) => genomes.map((g, i) => ({
+      fitness: i, lines: 0, score: i, pieces: 1, survivalRate: 0, maxedOutRate: 0,
+    })),
+    dispose() {},
+  };
+  const trainer = new Trainer({ config: { ...FAST, seed: 13 }, evaluator: quick, storage: null });
+  await trainer.start(2);
+  const generation = trainer.generation;
+  const population = trainer.ga.genomes();
+
+  trainer.suspend();
+  assert.equal(trainer.suspended, true);
+
+  trainer.resume({ ...quick });
+  await new Promise((r) => setTimeout(r, 40));
+  trainer.stop();
+
+  assert.equal(trainer.suspended, false);
+  assert.ok(trainer.generation >= generation, 'it carries on rather than restarting');
+  assert.equal(trainer.ga.population.length, population.length);
+});

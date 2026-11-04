@@ -4,7 +4,7 @@
 
 import { Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Trainer } from '../src/trainer.js';
 import { createPool } from '../src/pool.js';
@@ -104,6 +104,14 @@ const trainer = new Trainer({
     }
   },
 });
+
+// --from seeds one genome from an existing champion. The rest stay random,
+// so the run keeps its diversity while starting from what is already known.
+if (args.from) {
+  const seedFile = JSON.parse(readFileSync(args.from, 'utf8'));
+  trainer.ga.population[0] = Float64Array.from(seedFile.weights);
+  console.log(`seeded one genome from ${args.from} (generation ${seedFile.generation}, ${Math.round(seedFile.trainingLines ?? 0)} lines)`);
+}
 
 console.log(`training: ${JSON.stringify(config)} on ${workers} workers, ${generations} generations`);
 console.log('piece cap grows automatically whenever the champion reaches its line ceiling');

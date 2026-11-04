@@ -7,7 +7,7 @@
 import { PIECES_3D, PIECE_BY_NAME, PIECE_NAMES_3D } from './pieces3d.js';
 import { mulberry32 } from '../src/engine.js';
 
-export const MAX_SCORE_3D = 500_000_000;
+export const MAX_SCORE_3D = 1_000_000_000;
 
 // A layer is 2.5x the cells of a 2D line, so it pays about that much more.
 const LAYER_SCORES = [0, 400, 1200, 2400, 4000];

@@ -65,7 +65,11 @@ function stageBudget() {
   if (!stage || !controls) return Infinity;
   const box = stage.getBoundingClientRect();
   const below = controls.getBoundingClientRect().bottom - box.bottom;
-  return window.innerHeight - box.top - below - 14;
+  // Measured from the top of the document, not the viewport. getBoundingClientRect
+  // is relative to the scroll position, so without this the budget shrank as
+  // the page scrolled and the boards quietly resized under the reader.
+  const topOfStage = box.top + window.scrollY;
+  return window.innerHeight - topOfStage - below - 14;
 }
 
 /**
@@ -239,13 +243,25 @@ function layout() {
 }
 
 /** Only one population trains at a time: you can only watch one. */
+/**
+ * Exactly one population trains: the one being watched, in the dimension
+ * being watched. The other is suspended rather than merely stopped, so its
+ * workers stop competing for cores straight away instead of finishing a
+ * generation you are no longer looking at.
+ *
+ * The arena trains neither. You are watching finished players there.
+ */
 function retune() {
-  if (view === 'watch' && mode === '3d') {
-    trainer?.stop();
+  const wanted = view === 'watch' && !paused ? mode : null;
+
+  if (wanted !== '2d' && trainer && !trainer.suspended) trainer.suspend();
+  if (wanted !== '3d' && solid.trainer && !solid.trainer.suspended) solid.trainer.suspend();
+
+  if (wanted === '3d') {
     initSolid();
-  } else {
-    solid.trainer?.stop();
-    if (view === 'watch' && !paused && trainer && !trainer.solved && !trainer.running) trainer.start();
+  } else if (wanted === '2d' && trainer && !trainer.solved) {
+    if (trainer.suspended) trainer.resume(workerPoolEvaluator(WORKER_URL, workersFor()));
+    else if (!trainer.running) trainer.start();
   }
 }
 
@@ -312,11 +328,12 @@ function reportedCores() {
 const CORES = reportedCores();
 
 /**
- * Always leave the page a thread to draw on, and never spawn more workers
- * than there is work to split: past about a dozen each one gets a genome or
- * two and the messaging costs more than it saves.
+ * Every core but one. The page needs a thread to draw on; the rest are
+ * offered. On a very wide machine the last few workers earn less than the
+ * first — the population only splits so many ways — but the choice is the
+ * viewer's to make.
  */
-const MAX_WORKERS = Math.min(16, Math.max(1, CORES - 1));
+const MAX_WORKERS = Math.max(1, CORES - 1);
 
 /** With one worker there is nothing to choose, so the dial is not shown. */
 const EFFORT_ADJUSTABLE = MAX_WORKERS > 1;
@@ -345,13 +362,18 @@ function wantedWorkers() {
 }
 
 /**
- * The 3D view does real work on the main thread every frame, so it keeps one
- * more core free than the 2D one — but never fewer than a single worker.
+ * Both games use what the dial says.
+ *
+ * 3D used to take one fewer, because it searches placements on the main
+ * thread as well. That made the dial lie: on a four-core machine its three
+ * positions read 1, 1 and 2 workers, so two of them looked identical. The
+ * main-thread search is bounded by its own time budget per frame anyway, so
+ * the reservation bought little and cost clarity.
  */
-const workersFor = (which) => (which === '3d' ? Math.max(1, wantedWorkers() - 1) : wantedWorkers());
+const workersFor = () => wantedWorkers();
 
 function describeEffort() {
-  const n = workersFor(mode);
+  const n = wantedWorkers();
   const t = active();
   // Workers run flat out while a generation is being scored, so the share of
   // the machine is simply how many of its cores are allowed to be busy.
@@ -363,8 +385,8 @@ function describeEffort() {
 }
 
 function applyEffort() {
-  for (const [which, t] of [['2d', trainer], ['3d', solid.trainer]]) {
-    const n = workersFor(which);
+  const n = wantedWorkers();
+  for (const t of [trainer, solid.trainer]) {
     if (!t || t.evaluator.size === n) continue;
     t.setEvaluator(workerPoolEvaluator(WORKER_URL, n));
   }
@@ -372,7 +394,7 @@ function applyEffort() {
 }
 
 function buildTrainer({ resume = true, seed = null } = {}) {
-  const evaluator = workerPoolEvaluator(WORKER_URL, workersFor('2d'));
+  const evaluator = workerPoolEvaluator(WORKER_URL, workersFor());
   // Everything is seeded, so without a fresh seed every "Start over" would
   // replay the identical run, piece for piece.
   const config = seed === null ? CONFIG : { ...CONFIG, seed };
@@ -591,6 +613,7 @@ $('btn-restart').addEventListener('click', () => {
   // at a high piece cap could otherwise take minutes.
   if (mode === '3d') {
     solid.trainer?.cancel();
+    Trainer.clear(undefined, SOLID_CHECKPOINT);
     solid.trainer = null;
     solid.best = null;
     solid.champGame = null;
@@ -758,7 +781,6 @@ function startSolidFight() {
 function renderSolidFight(dt) {
   const spin = dt * 0.00032;
   for (const camera of solid.arenaCameras) if (camera.spin) camera.angle += spin;
-  easeCameras();
 
   for (const side of ['left', 'right']) {
     const fighter = fight[side];
@@ -793,7 +815,6 @@ function renderSolidFight(dt) {
         state,
         angle: solid.arenaCameras[i]?.angle,
         elevation: solid.arenaCameras[i]?.elevation,
-        distance: solid.arenaCameras[i]?.shown,
         colorOf: fight[side].game.over ? () => '#4a4660' : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
       };
     }), {
@@ -902,6 +923,7 @@ const SOLID_CONFIG = {
   game: '3d',
 };
 const SOLID_ON_SCREEN = 3;
+const SOLID_CHECKPOINT = 'tetris-ga-3d-checkpoint-v1';
 // How long a piece takes to be decided and land. Pacing by time rather than
 // by work keeps the drop rate steady: the number of placements to consider
 // swings from a few hundred to a thousand depending on the stack.
@@ -910,39 +932,7 @@ const WELL_PIECE_MS = 620;
 const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
 
 /** A camera per well, so each can be turned around on its own. */
-const DISTANCE = { default: 1.95, min: 0.95, max: 4.2 };
-
-const newCamera = (angle) => ({
-  angle,
-  elevation: 0.62,
-  spin: true,
-  idle: null,
-  // The wheel moves `distance`; `shown` chases it, which is what makes
-  // zooming glide instead of stepping once per notch.
-  distance: DISTANCE.default,
-  shown: DISTANCE.default,
-});
-
-const allCameras = () => [solid.camera, ...solid.cameras, ...solid.arenaCameras];
-
-/**
- * Ease every camera towards its target.
- *
- * The step comes from elapsed time rather than a fixed fraction per frame,
- * so the glide takes the same wall-clock time at 60fps or at 20. It uses the
- * real frame delta, not the one paused play zeroes out: looking around a
- * frozen board is still looking around, and zoom was dead while paused when
- * this shared the game's clock.
- */
-let cameraDt = 16;
-function easeCameras() {
-  const k = 1 - Math.exp(-cameraDt / 90);
-  for (const camera of allCameras()) {
-    if (!camera) continue;
-    if (Math.abs(camera.distance - camera.shown) < 0.0005) camera.shown = camera.distance;
-    else camera.shown += (camera.distance - camera.shown) * k;
-  }
-}
+const newCamera = (angle) => ({ angle, elevation: 0.62, spin: true, idle: null });
 
 const solid = {
   trainer: null,
@@ -983,26 +973,29 @@ function initSolid() {
   if (!solid.champPainter) return;
 
   if (!solid.trainer) {
-    solid.trainer = new Trainer({
+    // Resume where this browser left off, the same way the 2D run does. A 3D
+    // generation takes minutes, so losing one to a reload is expensive.
+    const options = {
       config: SOLID_CONFIG,
-      // One fewer than the dial asks for: the 3D view does real work on the
-      // main thread every frame and must not be starved by its own training.
-      evaluator: workerPoolEvaluator(WORKER_URL, workersFor('3d')),
-      storage: null,
+      evaluator: workerPoolEvaluator(WORKER_URL, workersFor()),
+      storageKey: SOLID_CHECKPOINT,
       onGeneration,
       onProgress,
       onVerify,
-    });
+    };
+    solid.trainer = Trainer.load(options) ?? new Trainer(options);
   }
   if (solid.pretrained && solid.trainer.generation === 0) {
     // One seeded genome, the rest random: the run continues from a strong
     // starting point instead of rediscovering the basics every visit.
     solid.trainer.ga.population[0] = Float64Array.from(solid.pretrained.weights);
   }
-  if (!paused && !solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
+  if (paused || solid.trainer.solved) return;
+  if (solid.trainer.suspended) solid.trainer.resume(workerPoolEvaluator(WORKER_URL, workersFor()));
+  else if (!solid.trainer.running) solid.trainer.start();
 }
 
-/** Drag to look around a well, scroll to zoom. */
+/** Drag to look around a well. */
 function attachControls(canvas, cameraFor) {
   let camera = null;
   let lastX = 0;
@@ -1036,18 +1029,6 @@ function attachControls(canvas, cameraFor) {
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
 
-  canvas.addEventListener('wheel', (event) => {
-    const target = cameraFor(event, canvas);
-    if (!target) return;
-    // The page must not scroll out from under a well being zoomed, so this
-    // listener is not passive.
-    event.preventDefault();
-    // Scale rather than add: a notch should feel the same close up and far
-    // away. deltaMode 1 is lines rather than pixels, on Firefox.
-    const step = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
-    const next = target.distance * Math.exp(step * 0.0012);
-    target.distance = Math.min(DISTANCE.max, Math.max(DISTANCE.min, next));
-  }, { passive: false });
 }
 
 /**
@@ -1078,7 +1059,6 @@ function drawWell(painter, game, size, dim = false) {
   painter.draw(state, {
     angle: solid.camera.angle,
     elevation: solid.camera.elevation,
-    distance: solid.camera.shown,
     colorOf: (id) => (dim ? '#4a4660' : (COLOR_BY_PIECE_ID[id] ?? '#8f8aa3')),
     cssWidth: size,
     cssHeight: Math.round(size * WELL_ASPECT),
@@ -1091,7 +1071,6 @@ function renderSolid(dt) {
   const spin = dt * 0.00032;
   if (solid.camera.spin) solid.camera.angle += spin;
   for (const camera of solid.cameras) if (camera.spin) camera.angle += spin;
-  easeCameras();
   // The choosers work in their own time budget rather than off the frame
   // delta, so pausing has to stop them explicitly: dt alone will not.
   const frozen = dt === 0;
@@ -1179,7 +1158,6 @@ function renderSolid(dt) {
         state,
         angle: solid.cameras[i]?.angle,
         elevation: solid.cameras[i]?.elevation,
-        distance: solid.cameras[i]?.shown,
         colorOf: well.game.over
           ? () => '#4a4660'
           : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
@@ -1226,11 +1204,9 @@ let reportedFailure = false;
 function frame(now) {
   // A backgrounded tab returns a huge delta; clamp it.
   // Paused freezes the games on screen too: the frame still draws, it just
-  // advances nothing. The camera keeps its own clock, so it can still be
-  // turned and zoomed while play is stopped.
-  const elapsed = Math.min(now - lastFrame, 50);
-  cameraDt = elapsed;
-  const dt = paused ? 0 : elapsed;
+  // advances nothing. Dragging still works, since it writes the angle
+  // directly rather than going through the frame's clock.
+  const dt = paused ? 0 : Math.min(now - lastFrame, 50);
   lastFrame = now;
   try {
     if (view === 'fight') renderFight(dt);

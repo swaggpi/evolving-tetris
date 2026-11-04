@@ -84,16 +84,22 @@ export class Trainer {
       onGeneration = null,
       onProgress = null,
       onVerify = null,
+      // Each game keeps its own checkpoint: they are separate populations and
+      // one must not overwrite the other.
+      storageKey = CHECKPOINT_KEY,
     } = options;
 
     this.ga = new GA(config);
     this.evaluator = evaluator;
     this.storage = storage;
+    this.storageKey = storageKey;
     this.onGeneration = onGeneration;
     this.onProgress = onProgress;
     this.onVerify = onVerify;
     /** Set while the champion is being confirmed on unseen seeds. */
     this.verifying = null;
+    /** Set while the run is put down and its workers released. */
+    this.suspended = false;
     /** How far through the current generation the evaluators are. */
     this.progress = { done: 0, total: 0, bestScore: 0 };
     /** Set when a genome has maxed out the score counter. */
@@ -247,6 +253,34 @@ export class Trainer {
   }
 
   /**
+   * Put the run down and free its workers now.
+   *
+   * stop() only ends the loop: the generation already handed to the workers
+   * runs to completion, which in 3D means minutes of cores still busy after
+   * you have looked away. This terminates that work instead. The population
+   * is untouched and the last completed generation is already checkpointed,
+   * so resuming costs at most the generation that was in progress.
+   */
+  suspend() {
+    if (this.suspended) return;
+    this.running = false;
+    this.suspended = true;
+    this.epoch += 1; // void whatever the workers were in the middle of
+    try {
+      this.evaluator.dispose();
+    } catch {
+      // Already gone.
+    }
+  }
+
+  /** Pick the run back up with a fresh pool of workers. */
+  resume(evaluator) {
+    this.evaluator = evaluator;
+    this.suspended = false;
+    if (!this.solved) this.start();
+  }
+
+  /**
    * Abandon the run immediately, without waiting for the generation in
    * flight. Workers are terminated, so their results never arrive and this
    * trainer must not be reused — build a fresh one.
@@ -264,7 +298,7 @@ export class Trainer {
   save() {
     if (!this.storage) return false;
     try {
-      this.storage.setItem(CHECKPOINT_KEY, JSON.stringify(this.ga.snapshot()));
+      this.storage.setItem(this.storageKey, JSON.stringify(this.ga.snapshot()));
       return true;
     } catch {
       // Private mode or full quota: training continues, it just won't resume.
@@ -275,7 +309,7 @@ export class Trainer {
   /** Resume a previous run if its checkpoint matches this build. */
   static load(options = {}) {
     const storage = options.storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-    const raw = storage?.getItem(CHECKPOINT_KEY);
+    const raw = storage?.getItem(options.storageKey ?? CHECKPOINT_KEY);
     if (!raw) return null;
     try {
       const trainer = new Trainer({ ...options, storage });
@@ -286,7 +320,8 @@ export class Trainer {
     }
   }
 
-  static clear(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-    try { storage?.removeItem(CHECKPOINT_KEY); } catch { /* nothing to do */ }
+  static clear(storage = typeof localStorage !== 'undefined' ? localStorage : null, key = CHECKPOINT_KEY) {
+    const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    try { target?.removeItem(key); } catch { /* nothing to do */ }
   }
 }
