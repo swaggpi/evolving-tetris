@@ -218,11 +218,15 @@ function show(next) {
   layout();
 }
 
-$('effort').addEventListener('change', applyEffort);
+$('effort').addEventListener('change', () => {
+  saveSettings({ workers: wantedWorkers() });
+  applyEffort();
+});
 $('effort').addEventListener('input', describeEffort);
 
 $('toggle-3d').addEventListener('change', (event) => {
   mode = event.target.checked ? '3d' : '2d';
+  saveSettings({ solid: mode === '3d' });
   retune();
   layout();
 });
@@ -252,6 +256,24 @@ const num = (v) => Math.round(v).toLocaleString();
 
 const CORES = navigator.hardwareConcurrency || 4;
 const MAX_WORKERS = Math.max(1, CORES - 1);
+const SETTINGS_KEY = 'tetris-settings-v1';
+
+/** The switches a visitor set last time. They are preferences, not state. */
+function loadSettings() {
+  try {
+    return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings(patch) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...loadSettings(), ...patch }));
+  } catch {
+    // Private mode: the page works, it just will not remember.
+  }
+}
 
 function wantedWorkers() {
   return Math.max(1, Math.min(MAX_WORKERS, Number($('effort').value)));
@@ -799,7 +821,16 @@ function renderSolid(dt) {
 
   if (solid.champGame.over) {
     solid.deadFor += dt;
-    if (solid.deadFor >= DEAD_DWELL_MS) solid.champGame = null;
+    if (solid.deadFor >= DEAD_DWELL_MS) {
+      // Replace it here and now. Clearing it and letting the next frame
+      // rebuild left this one drawing a null well, which threw and took the
+      // whole animation loop with it: the page froze while training carried
+      // on in the workers, and only a reload brought it back.
+      solid.champGame = new Tetris3D({ seed: (Math.random() * 2 ** 31) >>> 0 });
+      solid.chooser = null;
+      solid.elapsed = 0;
+      solid.deadFor = 0;
+    }
   } else if (showing && !frozen) {
     if (!solid.chooser) {
       solid.chooser = createChooser3D(solid.champGame, Float64Array.from(showing));
@@ -898,15 +929,28 @@ window.addEventListener('keyup', (event) => {
 let paused = false;
 
 let lastFrame = performance.now();
+let reportedFailure = false;
+
 function frame(now) {
   // A backgrounded tab returns a huge delta; clamp it.
   // Paused freezes the games on screen too: the frame still draws, it just
   // advances nothing.
   const dt = paused ? 0 : Math.min(now - lastFrame, 50);
   lastFrame = now;
-  if (view === 'fight') renderFight(dt);
-  else if (mode === '3d') renderSolid(dt);
-  else renderWatch(dt);
+  try {
+    if (view === 'fight') renderFight(dt);
+    else if (mode === '3d') renderSolid(dt);
+    else renderWatch(dt);
+  } catch (error) {
+    // A thrown frame used to end the animation for good, with no clue why.
+    // Keep going and say so once: a stuttering page beats a frozen one.
+    if (!reportedFailure) {
+      reportedFailure = true;
+      console.error('frame failed', error);
+      $('solved').hidden = false;
+      $('solved').textContent = 'Something went wrong drawing a frame. It will keep trying; reload if it looks stuck.';
+    }
+  }
   requestAnimationFrame(frame);
 }
 
@@ -924,8 +968,9 @@ try {
   // No pretrained file: the page still works, it just starts from random weights.
 }
 
+const settings = loadSettings();
 $('effort').max = String(MAX_WORKERS);
-$('effort').value = String(Math.max(1, Math.round(MAX_WORKERS / 2)));
+$('effort').value = String(Math.max(1, Math.min(MAX_WORKERS, settings.workers ?? Math.round(MAX_WORKERS / 2))));
 describeEffort();
 $('x-pop').textContent = CONFIG.populationSize;
 trainer = buildTrainer();
@@ -934,4 +979,15 @@ if (trainer.best) $('r-best').textContent = num(trainer.best.score);
 paintRibbon(trainer);
 window.addEventListener('resize', () => paintRibbon(active()));
 trainer.start();
+
+// Put the visitor back in the mode they left in. This runs after the 2D
+// trainer is built, so retune() can stop it and start the 3D one.
+if (settings.solid) {
+  $('toggle-3d').checked = true;
+  mode = '3d';
+  retune();
+  layout();
+}
+
+describeEffort();
 requestAnimationFrame(frame);
