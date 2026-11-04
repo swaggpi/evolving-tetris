@@ -89,6 +89,17 @@ const trainer = new Trainer({
   config,
   evaluator,
   storage: null,
+  // The run ends when a champion clears the target in every one of its
+  // confirmation games, so say what each attempt did.
+  onVerify(state) {
+    if (state.passed === null) {
+      process.stdout.write(`     confirming the champion over ${state.games} unseen games…\n`);
+    } else if (state.passed) {
+      process.stdout.write(`     CONFIRMED: ${state.games}/${state.games} games past the target — run complete\n`);
+    } else {
+      process.stdout.write(`     not yet: fell short on game ${state.done} of ${state.games}\n`);
+    }
+  },
   onGeneration(stats, t) {
     const secs = ((Date.now() - started) / 1000).toFixed(0);
     process.stdout.write(
@@ -130,6 +141,8 @@ const holdout = config.game === '3d'
   ? evaluateGenome3D(Float64Array.from(best.weights), holdoutOpts)
   : evaluateGenome(Float64Array.from(best.weights), holdoutOpts);
 const baseline = config.game === '3d' ? holdout : evaluateGenome(BASELINE_WEIGHTS, holdoutOpts);
+console.log(`\nconfirmation: ${trainer.solved ? 'passed' : 'not passed'}`
+  + `${trainer.verifying ? ` (${trainer.verifying.done}/${trainer.verifying.games} games)` : ''}`);
 console.log(`\nheld-out (5 unseen seeds, ${args.holdoutPieces ?? 2000} pieces):`);
 console.log(`  evolved   ${Math.round(holdout.score).toLocaleString()} pts, ${holdout.lines.toFixed(0)} lines, maxed out ${(holdout.maxedOutRate * 100).toFixed(0)}%`);
 console.log(`  baseline  ${Math.round(baseline.score).toLocaleString()} pts, ${baseline.lines.toFixed(0)} lines`);

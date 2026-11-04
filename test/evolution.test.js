@@ -380,3 +380,68 @@ test('resuming carries on with the population it had', async () => {
   assert.ok(trainer.generation >= generation, 'it carries on rather than restarting');
   assert.equal(trainer.ga.population.length, population.length);
 });
+
+test('a new champion is confirmed even after an earlier one failed', async () => {
+  // The bug this covers: the gate was "no confirmation has happened yet",
+  // which after one failure was false for ever, so a run could never be
+  // confirmed again however much better it became.
+  let attempts = 0;
+  let generation = 0;
+  const evaluator = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      if (opts?.verify) {
+        attempts += 1;
+        return [attempts === 1
+          ? { passed: false, played: 2, games: 10, failedAt: 1 }
+          : { passed: true, played: 10, games: 10, failedAt: -1 }];
+      }
+      // A genuinely better champion every generation, so there is something
+      // new to confirm each time.
+      generation += 1;
+      const results = genomes.map((g, i) => ({
+        fitness: generation * 1e9 + i,
+        lines: 0,
+        score: 200_000_000 + generation,
+        pieces: 50,
+        survivalRate: 1,
+        maxedOutRate: 0,
+      }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+
+  const trainer = new Trainer({ config: { ...FAST, seed: 21 }, evaluator, storage: null });
+  await trainer.start(6);
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.ok(attempts >= 2, `a later champion must also be checked, saw ${attempts} attempts`);
+  assert.equal(trainer.solved, true, 'and passing must end the run');
+});
+
+test('the same champion is never put through ten long games twice', async () => {
+  let attempts = 0;
+  const evaluator = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      if (opts?.verify) {
+        attempts += 1;
+        return [{ passed: false, played: 1, games: 10, failedAt: 0 }];
+      }
+      // An unchanging champion: elitism carries identical weights forward.
+      const results = genomes.map(() => ({
+        fitness: 500, lines: 0, score: 150_000_000, pieces: 50, survivalRate: 1, maxedOutRate: 0,
+      }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+
+  const trainer = new Trainer({ config: { ...FAST, seed: 22 }, evaluator, storage: null });
+  await trainer.start(5);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(attempts, 1, `confirmation is expensive and must not repeat, saw ${attempts}`);
+});

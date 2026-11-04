@@ -71,6 +71,9 @@ export function workerPoolEvaluator(workerUrl, size = 0) {
   };
 }
 
+/** A cheap identity for a weight vector, to tell champions apart. */
+const championKey = (weights) => (weights ? Array.from(weights, (w) => w.toFixed(6)).join(',') : null);
+
 export class Trainer {
   /**
    * @param {{config?:object, evaluator?:object, storage?:Storage|null,
@@ -96,8 +99,12 @@ export class Trainer {
     this.onGeneration = onGeneration;
     this.onProgress = onProgress;
     this.onVerify = onVerify;
-    /** Set while the champion is being confirmed on unseen seeds. */
+    /** The last confirmation attempt: its progress, and whether it passed. */
     this.verifying = null;
+    /** True only while a confirmation is actually in flight. */
+    this._verifyInFlight = false;
+    /** Identifies the champion already confirmed, so none is checked twice. */
+    this._verifiedKey = null;
     /** Set while the run is put down and its workers released. */
     this.suspended = false;
     /** How far through the current generation the evaluators are. */
@@ -174,9 +181,17 @@ export class Trainer {
     // short games on seeds the run has been selecting against, so a single
     // kind seed can make an ordinary genome look finished. Confirm it on
     // fresh seeds before calling the run over.
-    // The screen is a champion that scored the target in training. Hitting
-    // the counter's ceiling is far rarer now and would make this never fire.
-    if (stats.bestScore >= this.ga.config.solveTarget && !this.verifying) this._verify(stats);
+    // The screen is a champion that scored the target in training; the
+    // confirmation is the bar. Each distinct champion is checked once: the
+    // gate used to be "no confirmation has happened", which after a single
+    // failure was false for ever, so a run could never be confirmed again
+    // however much better it got.
+    const key = championKey(stats.championWeights);
+    if (stats.bestScore >= this.ga.config.solveTarget
+      && !this._verifyInFlight
+      && key !== this._verifiedKey) {
+      this._verify(stats, key);
+    }
 
     if (this.onGeneration) this.onGeneration(stats, this);
     return stats;
@@ -208,8 +223,9 @@ export class Trainer {
    * Confirm the champion on games it has never seen. Every one must reach the
    * cap — pass^k, not pass@k — and the check stops at the first failure.
    */
-  async _verify(stats) {
+  async _verify(stats, key) {
     const { verifyGames, verifySeedBase, verifyMaxPieces, solveTarget, game } = this.ga.config;
+    this._verifyInFlight = true;
     this.verifying = { done: 0, games: verifyGames, passed: null };
     if (this.onVerify) this.onVerify(this.verifying, this);
 
@@ -222,11 +238,16 @@ export class Trainer {
       );
       result = out;
     } catch (error) {
+      this._verifyInFlight = false;
       if (this.cancelled || this.epoch !== epoch) return;
       throw error;
     }
+    this._verifyInFlight = false;
     if (this.cancelled || this.epoch !== epoch) return;
 
+    // Remember which champion this answered for, so the same one is not put
+    // through ten long games again next generation.
+    this._verifiedKey = key;
     this.verifying = { done: result.played, games: result.games, passed: result.passed };
     if (result.passed) {
       this.solved = true;
