@@ -87,3 +87,55 @@ export function choosePlacement3D(game, weights) {
   }
   return best;
 }
+
+/**
+ * Score a piece's placements a few at a time instead of all at once.
+ *
+ * A 10x10 well offers around a thousand placements, and scoring them in one
+ * call blocks for long enough to drop frames — measured at up to 200ms, which
+ * is what made the 3D view stutter while the average stayed at 60fps. The
+ * caller spends a budget per frame and places the piece once the scan is
+ * finished. The well must not change while a scan is open, which is true
+ * because the piece only lands when it closes.
+ */
+export function createChooser3D(game, weights) {
+  const placements = game.legalPlacements();
+  let index = 0;
+  let best = null;
+  let bestScore = -Infinity;
+
+  return {
+    total: placements.length,
+    get done() { return index >= placements.length; },
+    get progress() { return placements.length === 0 ? 1 : index / placements.length; },
+    /** Score up to `budget` more placements. Returns the pick once finished. */
+    advance(budget) {
+      const end = Math.min(placements.length, index + budget);
+      for (; index < end; index++) {
+        const score = scorePlacement3D(game, placements[index], weights);
+        if (score > bestScore) { bestScore = score; best = placements[index]; }
+      }
+      return index >= placements.length ? best : null;
+    },
+
+    /**
+     * Score for about `ms` milliseconds. A time budget rather than a count,
+     * because the same number of placements costs very different amounts on
+     * a phone and on a desktop, and what has to stay constant is the frame.
+     */
+    advanceFor(ms) {
+      const deadline = performance.now() + ms;
+      while (index < placements.length) {
+        // Check the clock every sixteen rather than every one: reading it is
+        // not free, and sixteen placements is well under a millisecond.
+        const end = Math.min(placements.length, index + 16);
+        for (; index < end; index++) {
+          const score = scorePlacement3D(game, placements[index], weights);
+          if (score > bestScore) { bestScore = score; best = placements[index]; }
+        }
+        if (performance.now() >= deadline) break;
+      }
+      return index >= placements.length ? best : null;
+    },
+  };
+}

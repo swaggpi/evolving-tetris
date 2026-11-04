@@ -372,12 +372,12 @@ kbd {
 .overlay { position: absolute; left: 0; top: 0; pointer-events: none; }
 
 /* Three wells side by side, in place of the twelve flat boards. */
-.wells { display: flex; gap: 12px; flex-wrap: wrap; }
-.well-small {
+#wells-3d {
   box-sizing: content-box;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: rgba(11, 11, 16, 0.85);
+  max-width: 100%;
 }
 #well-3d { cursor: grab; touch-action: none; }
 #well-3d:active { cursor: grabbing; }
@@ -388,3 +388,41 @@ kbd {
   color: var(--muted);
   font: 500 12px/1 var(--mono);
 }
+
+/* --------------------------------------------------- the 3D on/off switch */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  user-select: none;
+  margin-right: auto;
+}
+.toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.toggle-track {
+  width: 38px;
+  height: 21px;
+  border-radius: 999px;
+  background: var(--bg-sunk, #0b0b10);
+  border: 1px solid var(--line-strong, var(--line));
+  padding: 2px;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+.toggle-knob {
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--faint);
+  transition: transform 160ms ease, background 160ms ease;
+}
+.toggle input:checked + .toggle-track { background: rgba(185, 166, 247, 0.22); border-color: var(--lav); }
+.toggle input:checked + .toggle-track .toggle-knob { transform: translateX(17px); background: var(--lav); }
+.toggle input:focus-visible + .toggle-track { outline: 2px solid var(--lav); outline-offset: 3px; }
+.toggle-text {
+  font: 600 12px/1 var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+.toggle input:checked ~ .toggle-text { color: var(--lav); }
+.switch { margin-right: 0; }

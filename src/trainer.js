@@ -96,6 +96,10 @@ export class Trainer {
     this.solved = false;
     /** Set by cancel(): the generation in flight is abandoned, not awaited. */
     this.cancelled = false;
+    /** Bumped when the worker pool is swapped, to void the generation using it. */
+    this.epoch = 0;
+    /** Rolling measure of how much of the wall clock is spent evaluating. */
+    this.load = { busyMs: 0, wallMs: 0, share: 0 };
     this.running = false;
     this._loop = null;
   }
@@ -118,6 +122,8 @@ export class Trainer {
     const { maxPieces, lookahead, useHold, game } = this.ga.config;
     const total = this.ga.population.length;
     this.progress = { done: 0, total, bestScore: 0 };
+    const epoch = this.epoch;
+    const startedAt = performance.now();
 
     let results;
     try {
@@ -133,12 +139,19 @@ export class Trainer {
         },
       );
     } catch (error) {
-      // cancel() terminates the workers mid-flight, which rejects whatever
-      // they were working on. That is the intended path, not a failure.
-      if (this.cancelled) return null;
+      // cancel() and setEvaluator() both terminate workers mid-flight, which
+      // rejects whatever they were working on. Those are intended paths.
+      if (this.cancelled || this.epoch !== epoch) return null;
       throw error;
     }
-    if (this.cancelled) return null;
+    if (this.cancelled || this.epoch !== epoch) return null;
+
+    // Measure rather than assume: how much of the wall clock went on work.
+    const spent = performance.now() - startedAt;
+    this.load.busyMs = this.load.busyMs * 0.7 + spent * 0.3;
+    this.load.wallMs = this.load.wallMs * 0.7 + (performance.now() - (this._lastGenerationAt ?? startedAt)) * 0.3;
+    this._lastGenerationAt = performance.now();
+    this.load.share = this.load.wallMs > 0 ? Math.min(1, this.load.busyMs / this.load.wallMs) : 0;
     const stats = this.ga.submit(results);
     this.save();
 
@@ -173,6 +186,23 @@ export class Trainer {
   stop() {
     this.running = false;
     return this._loop ?? Promise.resolve();
+  }
+
+  /**
+   * Swap in a differently sized worker pool without losing the population.
+   * The generation in flight is voided, since its workers are gone.
+   */
+  setEvaluator(evaluator) {
+    const wasRunning = this.running;
+    this.epoch += 1;
+    try {
+      this.evaluator.dispose();
+    } catch {
+      // Already disposed.
+    }
+    this.evaluator = evaluator;
+    this.running = false;
+    if (wasRunning) this.start();
   }
 
   /**

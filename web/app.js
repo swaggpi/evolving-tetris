@@ -15,7 +15,7 @@ import { GENOME_VERSION } from '../src/features.js';
 import { MAX_SCORE } from '../src/engine.js';
 import { createWellPainter } from '../src3d/render3d.js';
 import { Tetris3D } from '../src3d/engine3d.js';
-import { choosePlacement3D } from '../src3d/agent3d.js';
+import { createChooser3D } from '../src3d/agent3d.js';
 import { PIECES_3D, PIECE_BY_NAME } from '../src3d/pieces3d.js';
 
 const $ = (id) => document.getElementById(id);
@@ -120,38 +120,28 @@ let view = 'watch';
 
 // ------------------------------------------------------------------- views
 
-const VIEWS = ['watch', 'fight', 'solid'];
+const VIEWS = ['watch', 'fight'];
 let mode = '2d';
 
 /** The trainer whose numbers the shared readout is showing. */
 const active = () => (mode === '3d' ? solid.trainer : trainer);
 
-function show(next) {
-  for (const name of VIEWS) $(`tab-${name}`).setAttribute('aria-selected', String(name === next));
-  view = next === 'fight' ? 'fight' : 'watch';
-  mode = next === 'solid' ? '3d' : '2d';
-
-  $('view-watch').hidden = view !== 'watch';
-  $('view-fight').hidden = view !== 'fight';
-  $('about-3d').hidden = mode !== '3d';
-
-  // Swap which boards the training view shows.
-  $('champ-board').hidden = mode === '3d';
-  $('well-3d').hidden = mode !== '3d';
-  $('field').hidden = mode === '3d';
-  $('wells-3d').hidden = mode !== '3d';
-  for (const overlay of document.querySelectorAll('.overlay')) overlay.hidden = mode === '3d';
-
-  if (next === 'fight') fillOpponents();
-
-  // Only one population trains at a time; you can only watch one.
-  if (mode === '3d') {
-    trainer?.stop();
-    initSolid();
-  } else {
-    solid.trainer?.stop();
-    if (view === 'watch' && trainer && !trainer.solved && !trainer.running) trainer.start();
+/** Show the boards and controls that belong to the current view and mode. */
+function layout() {
+  for (const name of VIEWS) {
+    $(`view-${name}`).hidden = name !== view;
+    $(`tab-${name}`).setAttribute('aria-selected', String(name === view));
   }
+  const solidMode = mode === '3d';
+  $('about-3d').hidden = !solidMode;
+  $('champ-board').hidden = solidMode;
+  $('well-3d').hidden = !solidMode;
+  $('field').hidden = solidMode;
+  $('wells-3d').hidden = !solidMode;
+  for (const overlay of document.querySelectorAll('.overlay')) overlay.hidden = solidMode;
+  // The arena is a two-dimensional match, so the switch belongs to training.
+  $('toggle-3d-label').hidden = view !== 'watch';
+
   const t = active();
   if (t) {
     $('r-gen').textContent = t.generation + 1;
@@ -159,6 +149,33 @@ function show(next) {
     paintRibbon(t);
   }
 }
+
+/** Only one population trains at a time: you can only watch one. */
+function retune() {
+  if (view === 'watch' && mode === '3d') {
+    trainer?.stop();
+    initSolid();
+  } else {
+    solid.trainer?.stop();
+    if (view === 'watch' && !paused && trainer && !trainer.solved && !trainer.running) trainer.start();
+  }
+}
+
+function show(next) {
+  view = next;
+  if (next === 'fight') fillOpponents();
+  layout();
+  retune();
+}
+
+$('effort').addEventListener('change', applyEffort);
+$('effort').addEventListener('input', describeEffort);
+
+$('toggle-3d').addEventListener('change', (event) => {
+  mode = event.target.checked ? '3d' : '2d';
+  layout();
+  retune();
+});
 
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => show(button.dataset.view));
@@ -177,8 +194,42 @@ let fromScratch = false;
 
 const num = (v) => Math.round(v).toLocaleString();
 
+// ------------------------------------------------------------ effort dial
+//
+// How much of the machine training may use. It is the number of worker
+// threads, because that is the thing that actually costs: each one pins a
+// core while it scores its share of the generation.
+
+const CORES = navigator.hardwareConcurrency || 4;
+const MAX_WORKERS = Math.max(1, CORES - 1);
+
+function wantedWorkers() {
+  return Math.max(1, Math.min(MAX_WORKERS, Number($('effort').value)));
+}
+
+function describeEffort() {
+  const n = wantedWorkers();
+  const t = active();
+  // Workers run flat out while a generation is being scored, so the share of
+  // the machine is simply how many of its cores are allowed to be busy.
+  // Reporting the measured busy fraction instead would always read 100%,
+  // which tells nobody anything.
+  const share = Math.round((n / CORES) * 100);
+  const state = !t || !t.running ? ' · idle' : '';
+  $('effort-label').textContent = `${n} of ${CORES} cores · ~${share}%${state}`;
+}
+
+function applyEffort() {
+  const n = wantedWorkers();
+  for (const t of [trainer, solid.trainer]) {
+    if (!t || t.evaluator.size === n) continue;
+    t.setEvaluator(workerPoolEvaluator(WORKER_URL, n));
+  }
+  describeEffort();
+}
+
 function buildTrainer({ resume = true, seed = null } = {}) {
-  const evaluator = workerPoolEvaluator(WORKER_URL);
+  const evaluator = workerPoolEvaluator(WORKER_URL, wantedWorkers());
   // Everything is seeded, so without a fresh seed every "Start over" would
   // replay the identical run, piece for piece.
   const config = seed === null ? CONFIG : { ...CONFIG, seed };
@@ -189,7 +240,10 @@ function buildTrainer({ resume = true, seed = null } = {}) {
 function onGeneration(stats, t) {
   if (t !== active()) return;
   $('r-gen').textContent = t.generation + 1;
-  if (mode === '3d' && t.best) solid.best = t.best.weights;
+  if (mode === '3d' && t.best && t.best.weights !== solid.best) {
+    solid.best = t.best.weights;
+    solid.chooser = null;
+  }
 
   // Maxing out ends the run: nothing can score higher, so there is nothing
   // left to select for.
@@ -204,6 +258,7 @@ function onGeneration(stats, t) {
   }
   $('r-best').textContent = t.best ? num(t.best.score) : '—';
   if (t.best) store.record({ ...t.best, label: `generation ${t.best.generation + 1}` });
+  describeEffort();
   paintRibbon(t);
 }
 
@@ -247,10 +302,10 @@ function newTile(index) {
 
 function syncField(dt) {
   if (!trainer) return;
-  if (field.length !== ON_SCREEN) {
-    field = Array.from({ length: ON_SCREEN }, (_, i) => newTile(i));
-    $('r-pop').textContent = ON_SCREEN;
-  }
+  if (field.length !== ON_SCREEN) field = Array.from({ length: ON_SCREEN }, (_, i) => newTile(i));
+  // Set every frame, not only when the field is rebuilt: switching back from
+  // 3D leaves the readout showing the three wells it had on screen there.
+  $('r-pop').textContent = ON_SCREEN;
   field.forEach((slot, i) => {
     if (!slot.spectator.done) return;
     slot.deadFor += dt;
@@ -339,15 +394,13 @@ function renderWatch(dt) {
 }
 
 $('btn-pause').addEventListener('click', async () => {
+  paused = !paused;
+  $('btn-pause').textContent = paused ? 'Resume' : 'Pause';
+  setTimeout(describeEffort, 0);
   const t = active();
   if (!t) return;
-  if (t.running) {
-    await t.stop();
-    $('btn-pause').textContent = 'Resume';
-  } else {
-    $('btn-pause').textContent = 'Pause';
-    t.start();
-  }
+  if (paused) await t.stop();
+  else if (!t.solved) t.start();
   paintRibbon(t);
 });
 
@@ -379,6 +432,7 @@ $('btn-restart').addEventListener('click', () => {
   $('progress-text').textContent = 'Scoring generation 1';
   $('progress-best').textContent = '';
   $('solved').hidden = true;
+  paused = false;
   $('btn-pause').disabled = false;
   $('btn-pause').textContent = 'Pause';
   paintRibbon(active());
@@ -543,12 +597,17 @@ const SOLID_CONFIG = {
   game: '3d',
 };
 const SOLID_ON_SCREEN = 3;
+// Milliseconds of placement scoring allowed per frame, split between the
+// champion and the three smaller wells. A 60fps frame is 16.7ms and the
+// drawing needs most of it, so the agent gets a slice of what is left.
+const CHAMP_MS = 2.2;
+const WELL_MS = 1.1;
 const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
 
 const solid = {
   trainer: null,
   champPainter: undefined,
-  wellPainters: [],
+  rowPainter: null,
   champGame: null,
   wells: [],
   best: null,
@@ -565,7 +624,7 @@ function initSolid() {
       $('s-unsupported').hidden = false;
       return;
     }
-    solid.wellPainters = [...document.querySelectorAll('.well-small')].map((c) => createWellPainter(c));
+    solid.rowPainter = createWellPainter($('wells-3d'));
     attachDrag($('well-3d'));
   }
   if (!solid.champPainter) return;
@@ -573,13 +632,15 @@ function initSolid() {
   if (!solid.trainer) {
     solid.trainer = new Trainer({
       config: SOLID_CONFIG,
-      evaluator: workerPoolEvaluator(WORKER_URL),
+      // One fewer than the dial asks for: the 3D view does real work on the
+      // main thread every frame and must not be starved by its own training.
+      evaluator: workerPoolEvaluator(WORKER_URL, Math.max(1, wantedWorkers() - 1)),
       storage: null,
       onGeneration: onGeneration,
       onProgress: onProgress,
     });
   }
-  if (!solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
+  if (!paused && !solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
 }
 
 /** Drag to look around the well; the slow spin resumes once you let go. */
@@ -616,7 +677,12 @@ function attachDrag(canvas) {
 
 function newWell(index) {
   const population = solid.trainer.ga.population;
-  return { game: new Tetris3D({ seed: solid.trainer.seeds()[0] }), weights: population[index % population.length], deadFor: 0, acc: 0 };
+  return {
+    game: new Tetris3D({ seed: solid.trainer.seeds()[0] }),
+    weights: population[index % population.length],
+    deadFor: 0,
+    chooser: null,
+  };
 }
 
 function drawWell(painter, game, size, dim = false) {
@@ -634,6 +700,9 @@ function drawWell(painter, game, size, dim = false) {
 function renderSolid(dt) {
   if (!solidReady()) return;
   if (solid.camera.spin) solid.camera.angle += dt * 0.00013;
+  // The choosers work in their own time budget rather than off the frame
+  // delta, so pausing has to stop them explicitly: dt alone will not.
+  const frozen = dt === 0;
 
   // The champion's own game, played by whatever is currently best.
   if (!solid.champGame || solid.champGame.over) {
@@ -642,14 +711,19 @@ function renderSolid(dt) {
       if (solid.acc > -1400) return;
     }
     solid.champGame = new Tetris3D({ seed: (Math.random() * 2 ** 31) >>> 0 });
+    solid.chooser = null;
     solid.acc = 0;
   }
-  solid.acc += dt;
-  if (solid.acc > 190 && solid.best) {
-    solid.acc = 0;
-    const placement = choosePlacement3D(solid.champGame, Float64Array.from(solid.best));
-    if (placement) solid.champGame.applyPlacement(placement);
-    else solid.champGame.over = true;
+  // Scoring a thousand placements in one call blocked for up to 200ms and
+  // dropped frames; the scan is spread over several instead.
+  if (solid.best && !frozen) {
+    if (!solid.chooser) solid.chooser = createChooser3D(solid.champGame, Float64Array.from(solid.best));
+    const placement = solid.chooser.advanceFor(CHAMP_MS);
+    if (solid.chooser.done) {
+      solid.chooser = null;
+      if (placement) solid.champGame.applyPlacement(placement);
+      else solid.champGame.over = true;
+    }
   }
 
   const champSize = cellFor(10, CELL.champion) * 10;
@@ -659,24 +733,43 @@ function renderSolid(dt) {
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
     solid.wells = Array.from({ length: SOLID_ON_SCREEN }, (_, i) => newWell(i));
   }
-  const smallSize = Math.max(110, Math.min(190, (document.querySelector('.stage-right')?.clientWidth ?? 520) / 3 - 14));
+  // Advance each of the three, then draw them all in one pass.
   solid.wells.forEach((well, i) => {
-    const painter = solid.wellPainters[i];
-    if (!painter) return;
+    if (frozen) return;
     if (well.game.over) {
       well.deadFor += dt;
       if (well.deadFor >= DEAD_DWELL_MS) solid.wells[i] = newWell(i);
-    } else {
-      well.acc += dt;
-      if (well.acc > 150) {
-        well.acc = 0;
-        const placement = choosePlacement3D(well.game, Float64Array.from(well.weights));
-        if (placement) well.game.applyPlacement(placement);
-        else well.game.over = true;
-      }
+      return;
     }
-    drawWell(painter, well.game, smallSize, well.game.over);
+    if (!well.chooser) well.chooser = createChooser3D(well.game, Float64Array.from(well.weights));
+    const placement = well.chooser.advanceFor(WELL_MS);
+    if (well.chooser.done) {
+      well.chooser = null;
+      if (placement) well.game.applyPlacement(placement);
+      else well.game.over = true;
+    }
   });
+
+  if (solid.rowPainter) {
+    const rowWidth = Math.max(240, Math.min(560, document.querySelector('.stage-right')?.clientWidth ?? 520));
+    solid.rowPainter.drawRow(solid.wells.map((well) => {
+      const state = well.game.getState();
+      if (state.active) state.active.pieceId = PIECE_BY_NAME[state.active.name].id;
+      return {
+        state,
+        colorOf: well.game.over
+          ? () => '#4a4660'
+          : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
+      };
+    }), {
+      angle: solid.camera.angle,
+      elevation: solid.camera.elevation,
+      colorOf: (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
+      cssWidth: rowWidth,
+      cssHeight: Math.round(rowWidth / SOLID_ON_SCREEN * 1.12),
+      gap: 12,
+    });
+  }
 
   $('r-alive').textContent = solid.wells.filter((w) => !w.game.over).length;
   $('r-pop').textContent = SOLID_ON_SCREEN;
@@ -702,10 +795,14 @@ window.addEventListener('keyup', (event) => {
 
 // --------------------------------------------------------------- main loop
 
+let paused = false;
+
 let lastFrame = performance.now();
 function frame(now) {
   // A backgrounded tab returns a huge delta; clamp it.
-  const dt = Math.min(now - lastFrame, 50);
+  // Paused freezes the games on screen too: the frame still draws, it just
+  // advances nothing.
+  const dt = paused ? 0 : Math.min(now - lastFrame, 50);
   lastFrame = now;
   if (view === 'fight') renderFight(dt);
   else if (mode === '3d') renderSolid(dt);
@@ -727,6 +824,9 @@ try {
   // No pretrained file: the page still works, it just starts from random weights.
 }
 
+$('effort').max = String(MAX_WORKERS);
+$('effort').value = String(Math.max(1, Math.round(MAX_WORKERS / 2)));
+describeEffort();
 $('x-pop').textContent = CONFIG.populationSize;
 trainer = buildTrainer();
 $('r-gen').textContent = trainer.generation + 1;

@@ -213,20 +213,37 @@ export function createWellPainter(canvas) {
   gl.vertexAttribPointer(pointLoc, 3, gl.FLOAT, false, 0, 0);
 
   let data = new Float32Array(28 * 256);
+  // The well's wireframe only changes if the well changes shape, so it is
+  // built once rather than rebuilt and re-uploaded every frame.
+  let edgeCache = { key: '', count: 0 };
 
-  return {
-    /**
-     * @param {object} state Tetris3D#getState()
-     * @param {{angle:number, colorOf:(id:number)=>string, cssWidth:number, cssHeight:number}} view
-     */
-    draw(state, view) {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.style.width = `${view.cssWidth}px`;
-      canvas.style.height = `${view.cssHeight}px`;
-      const w = Math.round(view.cssWidth * dpr);
-      const h = Math.round(view.cssHeight * dpr);
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  function uploadEdges(width, depth, height) {
+    const key = `${width}x${depth}x${height}`;
+    if (edgeCache.key === key) return edgeCache.count;
+    const edges = [];
+    for (let x = 0; x <= width; x++) edges.push(x, 0, height, x, depth, height);
+    for (let y = 0; y <= depth; y++) edges.push(0, y, height, width, y, height);
+    for (const [cx, cy] of [[0, 0], [width, 0], [0, depth], [width, depth]]) {
+      edges.push(cx, cy, 0, cx, cy, height);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(edges), gl.STATIC_DRAW);
+    edgeCache = { key, count: edges.length / 3 };
+    return edgeCache.count;
+  }
 
+  /** Size the canvas once per frame, whatever is drawn into it. */
+  function resize(cssWidth, cssHeight) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = `${cssWidth}px`;
+    canvas.style.height = `${cssHeight}px`;
+    const w = Math.round(cssWidth * dpr);
+    const h = Math.round(cssHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    return dpr;
+  }
+
+  function drawOne(state, view, port) {
       const { width, depth, height } = state;
       // Look down into the well at a steep angle, the way Blockout does:
       // from the side you see a silhouette, and the whole point is the floor.
@@ -240,40 +257,44 @@ export function createWellPainter(canvas) {
       ];
       // z grows downwards in the game, so "up" for the camera is -z.
       const viewProjection = multiply(
-        perspective(Math.PI / 4, w / h, 0.1, 200),
+        perspective(Math.PI / 4, port.w / port.h, 0.1, 200),
         lookAt(eye, centre, [0, 0, -1]),
       );
 
-      gl.viewport(0, 0, w, h);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.viewport(port.x, port.y, port.w, port.h);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(port.x, port.y, port.w, port.h);
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
       // The well: floor grid and four vertical corner posts, so the empty
       // space still has a shape.
-      const edges = [];
-      for (let x = 0; x <= width; x++) edges.push(x, 0, height, x, depth, height);
-      for (let y = 0; y <= depth; y++) edges.push(0, y, height, width, y, height);
-      for (const [cx, cy] of [[0, 0], [width, 0], [0, depth], [width, depth]]) {
-        edges.push(cx, cy, 0, cx, cy, height);
-      }
       gl.useProgram(lines);
       gl.bindVertexArray(lineVao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(edges), gl.DYNAMIC_DRAW);
+      const edgeCount = uploadEdges(width, depth, height);
       gl.uniformMatrix4fv(gl.getUniformLocation(lines, 'uViewProjection'), false, viewProjection);
       gl.uniform4f(gl.getUniformLocation(lines, 'uColor'), 0.62, 0.58, 0.78, 0.34);
-      gl.drawArrays(gl.LINES, 0, edges.length / 3);
+      gl.drawArrays(gl.LINES, 0, edgeCount);
 
       // Cubes: the settled stack, the ghost, then the falling piece.
       const records = [];
+      const filled = (x, y, z) => (
+        x >= 0 && x < width && y >= 0 && y < depth && z >= 0 && z < height
+        && state.cells[(z * depth + y) * width + x] !== 0
+      );
       for (let z = 0; z < height; z++) {
         for (let y = 0; y < depth; y++) {
           for (let x = 0; x < width; x++) {
             const id = state.cells[(z * depth + y) * width + x];
-            if (id !== 0) records.push({ at: [x, y, z], color: [...rgb(view.colorOf(id)), 1] });
+            if (id === 0) continue;
+            // A cube walled in on all six sides can never be seen, and a full
+            // well is mostly interior. Anything outside the well counts as
+            // open, so the outer shell is always drawn.
+            if (filled(x - 1, y, z) && filled(x + 1, y, z)
+              && filled(x, y - 1, z) && filled(x, y + 1, z)
+              && filled(x, y, z - 1) && filled(x, y, z + 1)) continue;
+            records.push({ at: [x, y, z], color: [...rgb(view.colorOf(id)), 1] });
           }
         }
       }
@@ -301,6 +322,40 @@ export function createWellPainter(canvas) {
       gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, records.length * 7), gl.DYNAMIC_DRAW);
       gl.uniformMatrix4fv(gl.getUniformLocation(cubes, 'uViewProjection'), false, viewProjection);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, records.length);
+  }
+
+  return {
+    /** One well filling the canvas. */
+    draw(state, view) {
+      const dpr = resize(view.cssWidth, view.cssHeight);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      drawOne(state, view, { x: 0, y: 0, w: Math.round(view.cssWidth * dpr), h: Math.round(view.cssHeight * dpr) });
+      gl.disable(gl.SCISSOR_TEST);
+    },
+
+    /**
+     * Several wells side by side in one context. Four separate WebGL
+     * contexts cost 33ms a frame on their own — more than the agent — so the
+     * small wells share one canvas and one context, split by viewport.
+     */
+    drawRow(states, view) {
+      const dpr = resize(view.cssWidth, view.cssHeight);
+      const total = Math.round(view.cssWidth * dpr);
+      const height = Math.round(view.cssHeight * dpr);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const gap = Math.round((view.gap ?? 12) * dpr);
+      const each = Math.floor((total - gap * (states.length - 1)) / states.length);
+      states.forEach((entry, i) => {
+        drawOne(entry.state, { ...view, colorOf: entry.colorOf ?? view.colorOf }, {
+          x: i * (each + gap), y: 0, w: each, h: height,
+        });
+      });
+      gl.disable(gl.SCISSOR_TEST);
     },
   };
 }

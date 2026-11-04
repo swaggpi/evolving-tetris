@@ -14,8 +14,12 @@
   <nav class="switch" role="tablist" aria-label="View">
     <button role="tab" id="tab-watch" aria-selected="true" data-view="watch">Training</button>
     <button role="tab" id="tab-fight" aria-selected="false" data-view="fight">Arena</button>
-    <button role="tab" id="tab-solid" aria-selected="false" data-view="solid">3D</button>
   </nav>
+  <label class="toggle" id="toggle-3d-label">
+    <input type="checkbox" id="toggle-3d">
+    <span class="toggle-track"><span class="toggle-knob"></span></span>
+    <span class="toggle-text">3D</span>
+  </label>
   <a class="back" href="/">lassemaile.de</a>
 </header>
 
@@ -52,11 +56,7 @@
       <div class="stage-right">
         <figure class="field">
           <canvas id="field"></canvas>
-          <div class="wells" id="wells-3d" hidden>
-            <canvas class="well-small"></canvas>
-            <canvas class="well-small"></canvas>
-            <canvas class="well-small"></canvas>
-          </div>
+          <canvas id="wells-3d" hidden></canvas>
           <figcaption id="field-caption">This generation, same pieces for everyone</figcaption>
         </figure>
 
@@ -70,6 +70,11 @@
     <div class="controls">
       <button class="btn" id="btn-pause">Pause</button>
       <button class="btn quiet" id="btn-restart">Start over</button>
+      <span class="controls-sep"></span>
+      <label class="pick">Effort
+        <input type="range" id="effort" min="1" max="16" step="1" value="4">
+        <output id="effort-label">—</output>
+      </label>
     </div>
   </section>
 
