@@ -50,6 +50,56 @@ function cellFor(cols, preferred, gaps = 0, container = null) {
 }
 
 /**
+ * Vertical space the stage may occupy, measured from the live layout.
+ *
+ * The stage is two columns and the taller one decides where the controls
+ * land, so both have to be budgeted against the same number — sizing only
+ * the champion board shrank it while the page stayed exactly as long.
+ * Measuring rather than estimating matters here: these blocks use clamped
+ * sizes that change with the window.
+ */
+function stageBudget() {
+  const stage = document.querySelector('#view-watch .stage');
+  const controls = document.querySelector('#view-watch .controls');
+  if (!stage || !controls) return Infinity;
+  const box = stage.getBoundingClientRect();
+  const below = controls.getBoundingClientRect().bottom - box.bottom;
+  return window.innerHeight - box.top - below - 14;
+}
+
+/**
+ * Everything in a column that is not the canvas: captions, the ribbon, the
+ * gaps between them. Measured rather than tallied up from constants, because
+ * those gaps are clamped against the viewport and the constants were about
+ * twenty pixels out — which is exactly what still hung off the bottom.
+ */
+function columnOverhead(columnSelector, canvas) {
+  const column = document.querySelector(columnSelector);
+  if (!column || !canvas) return 0;
+  return Math.max(0, column.getBoundingClientRect().height - canvas.getBoundingClientRect().height);
+}
+
+/** Cell size for the champion board, fitting both the width and the height. */
+function championCell(rows = 20) {
+  const byWidth = cellFor(10, CELL.champion);
+  const budget = stageBudget();
+  if (!Number.isFinite(budget)) return byWidth;
+  const canvas = $('well-3d').hidden ? $('champ-board') : $('well-3d');
+  const room = budget - columnOverhead('#view-watch .champ', canvas);
+  return Math.max(6, Math.min(byWidth, Math.floor(room / rows)));
+}
+
+/** Cell size for the wall of small boards: two rows, plus the ribbon below. */
+function fieldCell(gap) {
+  const byWidth = cellFor(FIELD_COLUMNS * 10, CELL.field, gap * (FIELD_COLUMNS - 1) + 8, $('field').parentElement);
+  const budget = stageBudget();
+  if (!Number.isFinite(budget)) return byWidth;
+  const rows = Math.ceil(ON_SCREEN / FIELD_COLUMNS);
+  const room = budget - columnOverhead('.stage-right', $('field')) - gap * (rows - 1);
+  return Math.max(3, Math.min(byWidth, Math.floor(room / (rows * 20))));
+}
+
+/**
  * An ordinary 2D canvas laid over a board canvas, for the one thing the board
  * painter cannot draw: words.
  */
@@ -313,8 +363,14 @@ function syncField(dt) {
     slot.deadFor += dt;
     if (slot.deadFor >= DEAD_DWELL_MS) field[i] = newTile(i);
   });
+  // Say what is actually on screen. These are not a synchronised snapshot of
+  // one round: each tile restarts on its own a moment after it tops out, and
+  // picks up whatever the population holds then, so at any instant they come
+  // from several generations. Resetting them together each generation was the
+  // obvious alternative and a worse one — a generation is scored in about a
+  // second, so no game on screen ever reached its end.
   $('field-caption').textContent =
-    `${ON_SCREEN} of this generation's ${trainer.config.populationSize}, all given the same pieces`;
+    `${ON_SCREEN} players from the live population of ${trainer.config.populationSize}, each playing until it tops out`;
 }
 
 function syncChampion() {
@@ -347,7 +403,7 @@ function renderWatch(dt) {
   syncChampion();
 
   const gap = 10;
-  const cell = cellFor(FIELD_COLUMNS * 10, CELL.field, gap * (FIELD_COLUMNS - 1) + 8, $('field').parentElement);
+  const cell = fieldCell(gap);
   const boards = [];
   let alive = 0;
   let leader = -1;
@@ -386,7 +442,7 @@ function renderWatch(dt) {
     paint('champ-board', [{
       x: 0,
       y: 0,
-      cell: cellFor(10, CELL.champion),
+      cell: championCell(),
       state,
       grey: champion.done,
       label: champion.done ? (state.maxedOut ? 'MAXED OUT' : 'GAME OVER') : null,
@@ -609,15 +665,19 @@ const CHAMP_PIECE_MS = 420;
 const WELL_PIECE_MS = 620;
 const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
 
+/** A camera per well, so each can be turned around on its own. */
+const newCamera = (angle) => ({ angle, elevation: 0.62, spin: true, idle: null });
+
 const solid = {
   trainer: null,
   champPainter: undefined,
   rowPainter: null,
+  cameras: [],
   champGame: null,
   wells: [],
   best: null,
   acc: 0,
-  camera: { angle: 0.6, elevation: 0.62, spin: true },
+  camera: newCamera(0.6),
 };
 
 const solidReady = () => solid.champPainter != null;
@@ -630,7 +690,14 @@ function initSolid() {
       return;
     }
     solid.rowPainter = createWellPainter($('wells-3d'));
-    attachDrag($('well-3d'));
+    // The champion has its own camera; the three small wells share a canvas,
+    // so which one a drag turns is worked out from where the pointer went down.
+    attachDrag($('well-3d'), () => solid.camera);
+    attachDrag($('wells-3d'), (event, canvas) => {
+      const share = canvas.clientWidth / SOLID_ON_SCREEN;
+      const index = Math.max(0, Math.min(SOLID_ON_SCREEN - 1, Math.floor(event.offsetX / share)));
+      return solid.cameras[index];
+    });
   }
   if (!solid.champPainter) return;
 
@@ -648,33 +715,36 @@ function initSolid() {
   if (!paused && !solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
 }
 
-/** Drag to look around the well; the slow spin resumes once you let go. */
-function attachDrag(canvas) {
-  let dragging = false;
+/** Drag to look around a well; its spin resumes once you let go. */
+function attachDrag(canvas, cameraFor) {
+  let camera = null;
   let lastX = 0;
   let lastY = 0;
-  let idle = null;
 
   canvas.addEventListener('pointerdown', (event) => {
-    dragging = true;
-    solid.camera.spin = false;
+    camera = cameraFor(event, canvas);
+    if (!camera) return;
+    camera.spin = false;
+    clearTimeout(camera.idle);
     lastX = event.clientX;
     lastY = event.clientY;
     canvas.setPointerCapture(event.pointerId);
-    clearTimeout(idle);
   });
+
   canvas.addEventListener('pointermove', (event) => {
-    if (!dragging) return;
-    solid.camera.angle += (event.clientX - lastX) * 0.01;
-    solid.camera.elevation = Math.min(1.5, Math.max(-0.25, solid.camera.elevation + (event.clientY - lastY) * 0.006));
+    if (!camera) return;
+    camera.angle += (event.clientX - lastX) * 0.01;
+    camera.elevation = Math.min(1.5, Math.max(-0.25, camera.elevation + (event.clientY - lastY) * 0.006));
     lastX = event.clientX;
     lastY = event.clientY;
   });
+
   const release = () => {
-    if (!dragging) return;
-    dragging = false;
+    if (!camera) return;
+    const released = camera;
+    camera = null;
     // Give the viewer a moment before taking the camera back.
-    idle = setTimeout(() => { solid.camera.spin = true; }, 4000);
+    released.idle = setTimeout(() => { released.spin = true; }, 4000);
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -705,7 +775,10 @@ function drawWell(painter, game, size, dim = false) {
 
 function renderSolid(dt) {
   if (!solidReady()) return;
-  if (solid.camera.spin) solid.camera.angle += dt * 0.00013;
+  // A touch brisker than it was, and every well turns on its own camera.
+  const spin = dt * 0.00032;
+  if (solid.camera.spin) solid.camera.angle += spin;
+  for (const camera of solid.cameras) if (camera.spin) camera.angle += spin;
   // The choosers work in their own time budget rather than off the frame
   // delta, so pausing has to stop them explicitly: dt alone will not.
   const frozen = dt === 0;
@@ -741,7 +814,7 @@ function renderSolid(dt) {
     }
   }
 
-  const champSize = cellFor(10, CELL.champion) * 10;
+  const champSize = championCell(18) * 10;
   drawWell(solid.champPainter, solid.champGame, champSize, solid.champGame.over);
   $('champ-origin').textContent = solid.best
     ? ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`
@@ -750,6 +823,9 @@ function renderSolid(dt) {
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
     solid.wells = Array.from({ length: SOLID_ON_SCREEN }, (_, i) => newWell(i));
+    // Start them at different angles so three wells do not read as one
+    // picture repeated three times.
+    solid.cameras = Array.from({ length: SOLID_ON_SCREEN }, (_, i) => newCamera(0.6 + i * 0.7));
   }
   // Advance each of the three, then draw them all in one pass.
   solid.wells.forEach((well, i) => {
@@ -774,11 +850,13 @@ function renderSolid(dt) {
 
   if (solid.rowPainter) {
     const rowWidth = Math.max(240, Math.min(560, document.querySelector('.stage-right')?.clientWidth ?? 520));
-    solid.rowPainter.drawRow(solid.wells.map((well) => {
+    solid.rowPainter.drawRow(solid.wells.map((well, i) => {
       const state = well.game.getState();
       if (state.active) state.active.pieceId = PIECE_BY_NAME[state.active.name].id;
       return {
         state,
+        angle: solid.cameras[i]?.angle,
+        elevation: solid.cameras[i]?.elevation,
         colorOf: well.game.over
           ? () => '#4a4660'
           : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
@@ -796,7 +874,7 @@ function renderSolid(dt) {
   $('r-alive').textContent = solid.wells.filter((w) => !w.game.over).length;
   $('r-pop').textContent = SOLID_ON_SCREEN;
   $('field-caption').textContent =
-    `${SOLID_ON_SCREEN} of this generation's ${SOLID_CONFIG.populationSize}, all given the same pieces`;
+    `${SOLID_ON_SCREEN} players from the live population of ${SOLID_CONFIG.populationSize}, each playing until it tops out`;
 }
 
 // --------------------------------------------------------- keyboard routing

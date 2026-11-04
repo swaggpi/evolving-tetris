@@ -351,9 +351,14 @@ export function createWellPainter(canvas) {
       const gap = Math.round((view.gap ?? 12) * dpr);
       const each = Math.floor((total - gap * (states.length - 1)) / states.length);
       states.forEach((entry, i) => {
-        drawOne(entry.state, { ...view, colorOf: entry.colorOf ?? view.colorOf }, {
-          x: i * (each + gap), y: 0, w: each, h: height,
-        });
+        // Each well may carry its own camera, so they can be turned around
+        // independently of one another.
+        drawOne(entry.state, {
+          ...view,
+          colorOf: entry.colorOf ?? view.colorOf,
+          angle: entry.angle ?? view.angle,
+          elevation: entry.elevation ?? view.elevation,
+        }, { x: i * (each + gap), y: 0, w: each, h: height });
       });
       gl.disable(gl.SCISSOR_TEST);
     },

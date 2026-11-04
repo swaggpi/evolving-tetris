@@ -379,8 +379,8 @@ kbd {
   background: rgba(11, 11, 16, 0.85);
   max-width: 100%;
 }
-#well-3d { cursor: grab; touch-action: none; }
-#well-3d:active { cursor: grabbing; }
+#well-3d, #wells-3d { cursor: grab; touch-action: none; }
+#well-3d:active, #wells-3d:active { cursor: grabbing; }
 
 .pick input[type="range"] { width: 120px; accent-color: var(--lav); }
 .pick output {
