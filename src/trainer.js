@@ -186,8 +186,12 @@ export class Trainer {
     // gate used to be "no confirmation has happened", which after a single
     // failure was false for ever, so a run could never be confirmed again
     // however much better it got.
+    // Not once the run is over: the generation already in flight when a
+    // confirmation passed would otherwise start another one, which resets
+    // the result and leaves the run reporting a check it never needed.
     const key = championKey(stats.championWeights);
-    if (stats.bestScore >= this.ga.config.solveTarget
+    if (!this.solved
+      && stats.bestScore >= this.ga.config.solveTarget
       && !this._verifyInFlight
       && key !== this._verifiedKey) {
       this._verify(stats, key);

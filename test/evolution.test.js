@@ -445,3 +445,37 @@ test('the same champion is never put through ten long games twice', async () => 
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(attempts, 1, `confirmation is expensive and must not repeat, saw ${attempts}`);
 });
+
+test('a confirmed run stops checking and keeps the result that confirmed it', async () => {
+  // A generation already in flight when the confirmation passed used to
+  // start another one, overwriting the passing result with a fresh attempt
+  // sitting at zero of ten.
+  let attempts = 0;
+  let generation = 0;
+  const evaluator = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      if (opts?.verify) {
+        attempts += 1;
+        return [{ passed: true, played: 10, games: 10, failedAt: -1 }];
+      }
+      generation += 1;
+      const results = genomes.map((g, i) => ({
+        fitness: generation * 1e9 + i, lines: 0, score: 500_000_000,
+        pieces: 20, survivalRate: 1, maxedOutRate: 1,
+      }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+
+  const trainer = new Trainer({ config: { ...FAST, seed: 31 }, evaluator, storage: null });
+  await trainer.start(5);
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(trainer.solved, true);
+  assert.equal(attempts, 1, `one confirmation is enough, saw ${attempts}`);
+  assert.equal(trainer.verifying.passed, true, 'the passing result must survive');
+  assert.equal(trainer.verifying.done, 10, 'and report the games it actually played');
+});

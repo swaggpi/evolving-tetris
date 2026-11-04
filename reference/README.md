@@ -10,6 +10,21 @@ they scored on games they had never seen.
 | `tetris-3d.json` | champion weights for the 10×10×16 well |
 | `tetris-3d.svg` | the same for 3D |
 
+## What they score
+
+Measured on five seeds the runs never trained against.
+
+| | score | lines | games that maxed out | confirmed |
+| --- | --- | --- | --- | --- |
+| 2D champion | **882,067,035** | 11,287 | 80% | **yes, 10/10** |
+| 2D reference weights | 644,871 | 288 | 0% | no |
+
+"Confirmed" means the champion cleared 100,000,000 in ten consecutive games
+on seeds it had never been trained against. It is worth seeing how that one
+went: the check failed on game 1, then on game 2 of a later champion, and
+only then passed ten from ten. Two generations would have been declared
+finished by the training scores alone.
+
 Each JSON is what `bin/train.js` writes and what the page loads: the ten
 weights, the feature names they line up with, the config that produced them,
 the hold-out result, and the full per-generation history the plot is drawn
