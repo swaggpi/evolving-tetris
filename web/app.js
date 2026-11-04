@@ -89,6 +89,37 @@ function championCell(rows = 20) {
   return Math.max(6, Math.min(byWidth, Math.floor(room / rows)));
 }
 
+/**
+ * Width for the champion's 3D well.
+ *
+ * A well is drawn 1.12 times as tall as it is wide, nothing like a 2D
+ * board's 1:2, so reusing the board's cell maths made it resize oddly: the
+ * height budget was divided as though the well were twenty rows deep.
+ */
+const WELL_ASPECT = 1.12;
+
+function solidWellWidth() {
+  // Not the 2D board's cell cap: a well is a different shape and should use
+  // the room a wide screen actually offers it.
+  const main = document.querySelector('main')?.clientWidth ?? 900;
+  const byWidth = Math.max(200, Math.min(540, Math.floor(main * 0.34)));
+  const budget = stageBudget();
+  if (!Number.isFinite(budget)) return byWidth;
+  const room = budget - columnOverhead('#view-watch .champ', $('well-3d'));
+  return Math.max(150, Math.min(byWidth, Math.floor(room / WELL_ASPECT)));
+}
+
+/** Width for the row of three wells, which shares its column with the ribbon. */
+function solidRowWidth() {
+  const column = document.querySelector('.stage-right');
+  const byWidth = Math.max(240, Math.min(620, column?.clientWidth ?? 520));
+  const budget = stageBudget();
+  if (!Number.isFinite(budget)) return byWidth;
+  const room = budget - columnOverhead('.stage-right', $('wells-3d'));
+  // Each well is a third of the row wide, so the row is width/3*aspect tall.
+  return Math.max(180, Math.min(byWidth, Math.floor((room / WELL_ASPECT) * SOLID_ON_SCREEN)));
+}
+
 /** Cell size for the wall of small boards: two rows, plus the ribbon below. */
 function fieldCell(gap) {
   const byWidth = cellFor(FIELD_COLUMNS * 10, CELL.field, gap * (FIELD_COLUMNS - 1) + 8, $('field').parentElement);
@@ -196,6 +227,7 @@ function layout() {
   // of either, not only when the arena is opened.
   if (view === 'fight') fillOpponents();
 
+  showRunState();
   const t = active();
   if (t) {
     $('r-gen').textContent = t.generation + 1;
@@ -315,7 +347,7 @@ function buildTrainer({ resume = true, seed = null } = {}) {
   // Everything is seeded, so without a fresh seed every "Start over" would
   // replay the identical run, piece for piece.
   const config = seed === null ? CONFIG : { ...CONFIG, seed };
-  const options = { config, evaluator, onGeneration, onProgress };
+  const options = { config, evaluator, onGeneration, onProgress, onVerify };
   return (resume && Trainer.load(options)) || new Trainer(options);
 }
 
@@ -332,17 +364,7 @@ function onGeneration(stats, t) {
     solid.chooser = null;
   }
 
-  // Maxing out ends the run: nothing can score higher, so there is nothing
-  // left to select for.
-  if (t.solved) {
-    $('solved').hidden = false;
-    $('solved').textContent =
-      `Solved. A player in generation ${t.generation + 1} maxed out the counter at ${num(MAX_SCORE)}. Training stopped.`;
-    $('btn-pause').textContent = 'Resume';
-    $('btn-pause').disabled = true;
-    $('progress-text').textContent = 'Training finished';
-    $('progress-fill').style.width = '100%';
-  }
+  showRunState();
   $('r-best').textContent = t.best ? num(t.best.score) : '—';
   $('r-avg').textContent = num(stats.meanScore ?? 0);
   if (t.best) store.record({ ...t.best, label: `generation ${t.best.generation + 1}` });
@@ -350,9 +372,49 @@ function onGeneration(stats, t) {
   paintRibbon(t);
 }
 
+/**
+ * The banner and the pause button describe whichever run is on screen. The
+ * 2D and 3D runs are separate populations with separate fates: one of them
+ * finishing must not stop or disclaim the other.
+ */
+function showRunState() {
+  const t = active();
+  const verifying = t?.verifying;
+  const solved = t?.solved === true;
+  const failed = verifying && verifying.passed === false;
+
+  $('solved').hidden = !solved && !failed;
+  if (solved) {
+    $('solved').textContent =
+      `Solved in ${mode === '3d' ? '3D' : '2D'}. The champion reached ${num(MAX_SCORE)} in all `
+      + `${verifying?.games ?? 10} unseen games. Training stopped.`;
+  } else if (failed) {
+    $('solved').textContent =
+      `Nearly: the champion maxed out while training but failed game ${verifying.done} of `
+      + `${verifying.games} on unseen seeds, so the run continues.`;
+  }
+
+  $('btn-pause').disabled = solved;
+  $('btn-pause').textContent = solved || paused ? 'Resume' : 'Pause';
+  if (solved) {
+    $('progress-text').textContent = 'Training finished';
+    $('progress-fill').style.width = '100%';
+  }
+}
+
+/** Confirmation of a champion on unseen games, as it happens. */
+function onVerify(state, t) {
+  if (t !== active()) return;
+  if (state.passed === null) {
+    $('progress-text').textContent = `Confirming the champion over ${state.games} unseen games…`;
+  }
+  showRunState();
+}
+
 /** How far through scoring the current generation the workers are. */
 function onProgress(progress, t) {
   if (t !== active()) return;
+  if (t.verifying && t.verifying.passed === null) return; // a check is running
   const share = progress.total ? progress.done / progress.total : 0;
   $('progress-fill').style.width = `${(share * 100).toFixed(1)}%`;
   $('progress-text').textContent =
@@ -892,8 +954,9 @@ function initSolid() {
       // main thread every frame and must not be starved by its own training.
       evaluator: workerPoolEvaluator(WORKER_URL, Math.max(1, wantedWorkers() - 1)),
       storage: null,
-      onGeneration: onGeneration,
-      onProgress: onProgress,
+      onGeneration,
+      onProgress,
+      onVerify,
     });
   }
   if (!paused && !solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
@@ -978,7 +1041,7 @@ function drawWell(painter, game, size, dim = false) {
     distance: solid.camera.shown,
     colorOf: (id) => (dim ? '#4a4660' : (COLOR_BY_PIECE_ID[id] ?? '#8f8aa3')),
     cssWidth: size,
-    cssHeight: Math.round(size * 1.12),
+    cssHeight: Math.round(size * WELL_ASPECT),
   });
 }
 
@@ -1033,7 +1096,7 @@ function renderSolid(dt) {
     }
   }
 
-  const champSize = championCell(18) * 10;
+  const champSize = solidWellWidth();
   drawWell(solid.champPainter, solid.champGame, champSize, solid.champGame.over);
   $('champ-origin').textContent = solid.best
     ? ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`
@@ -1069,7 +1132,7 @@ function renderSolid(dt) {
   });
 
   if (solid.rowPainter) {
-    const rowWidth = Math.max(240, Math.min(560, document.querySelector('.stage-right')?.clientWidth ?? 520));
+    const rowWidth = solidRowWidth();
     solid.rowPainter.drawRow(solid.wells.map((well, i) => {
       const state = well.game.getState();
       if (state.active) state.active.pieceId = PIECE_BY_NAME[state.active.name].id;
@@ -1087,7 +1150,7 @@ function renderSolid(dt) {
       elevation: solid.camera.elevation,
       colorOf: (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
       cssWidth: rowWidth,
-      cssHeight: Math.round(rowWidth / SOLID_ON_SCREEN * 1.12),
+      cssHeight: Math.round((rowWidth / SOLID_ON_SCREEN) * WELL_ASPECT),
       gap: 12,
     });
   }

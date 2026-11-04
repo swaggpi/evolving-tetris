@@ -83,6 +83,7 @@ export class Trainer {
       storage = typeof localStorage !== 'undefined' ? localStorage : null,
       onGeneration = null,
       onProgress = null,
+      onVerify = null,
     } = options;
 
     this.ga = new GA(config);
@@ -90,6 +91,9 @@ export class Trainer {
     this.storage = storage;
     this.onGeneration = onGeneration;
     this.onProgress = onProgress;
+    this.onVerify = onVerify;
+    /** Set while the champion is being confirmed on unseen seeds. */
+    this.verifying = null;
     /** How far through the current generation the evaluators are. */
     this.progress = { done: 0, total: 0, bestScore: 0 };
     /** Set when a genome has maxed out the score counter. */
@@ -160,12 +164,11 @@ export class Trainer {
     const stats = this.ga.submit(results);
     this.save();
 
-    // A maxed-out counter is the end of the run: no genome can score higher,
-    // so further generations would select on noise.
-    if (stats.maxedOut) {
-      this.solved = true;
-      this.running = false;
-    }
+    // Maxing out during training is only a hint. It is measured over a few
+    // short games on seeds the run has been selecting against, so a single
+    // kind seed can make an ordinary genome look finished. Confirm it on
+    // fresh seeds before calling the run over.
+    if (stats.maxedOut && !this.verifying) this._verify(stats);
 
     if (this.onGeneration) this.onGeneration(stats, this);
     return stats;
@@ -191,6 +194,37 @@ export class Trainer {
   stop() {
     this.running = false;
     return this._loop ?? Promise.resolve();
+  }
+
+  /**
+   * Confirm the champion on games it has never seen. Every one must reach the
+   * cap — pass^k, not pass@k — and the check stops at the first failure.
+   */
+  async _verify(stats) {
+    const { verifyGames, verifySeedBase, verifyMaxPieces, game } = this.ga.config;
+    this.verifying = { done: 0, games: verifyGames, passed: null };
+    if (this.onVerify) this.onVerify(this.verifying, this);
+
+    const epoch = this.epoch;
+    let result;
+    try {
+      const [out] = await this.evaluator.evaluate(
+        [Array.from(stats.championWeights ?? this.best.weights)],
+        { game, verify: { games: verifyGames, seedBase: verifySeedBase, maxPieces: verifyMaxPieces } },
+      );
+      result = out;
+    } catch (error) {
+      if (this.cancelled || this.epoch !== epoch) return;
+      throw error;
+    }
+    if (this.cancelled || this.epoch !== epoch) return;
+
+    this.verifying = { done: result.played, games: result.games, passed: result.passed };
+    if (result.passed) {
+      this.solved = true;
+      this.running = false;
+    }
+    if (this.onVerify) this.onVerify(this.verifying, this);
   }
 
   /**

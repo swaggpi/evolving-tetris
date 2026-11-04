@@ -162,11 +162,17 @@ test('a trainer checkpoint resumes the run from storage', async () => {
   assert.deepEqual(resumed.ga.genomes(), first.ga.genomes());
 });
 
-test('reaching the score cap stops the run', async () => {
-  // The evaluator claims every genome maxed out the counter.
-  const maxedOut = {
+/** An evaluator whose genomes all max out, and whose verification is scripted. */
+function cappedEvaluator(verifyResult) {
+  const calls = { verifications: 0 };
+  return {
+    calls,
     size: 1,
     evaluate: async (genomes, opts, onProgress) => {
+      if (opts?.verify) {
+        calls.verifications += 1;
+        return [{ games: opts.verify.games, ...verifyResult }];
+      }
       const results = genomes.map(() => ({
         fitness: 1e12, lines: 0, score: 100_000_000, pieces: 10,
         survivalRate: 1, maxedOutRate: 1,
@@ -176,14 +182,47 @@ test('reaching the score cap stops the run', async () => {
     },
     dispose() {},
   };
+}
 
-  const trainer = new Trainer({ config: { ...FAST, seed: 4 }, evaluator: maxedOut, storage: null });
+test('a max out during training is confirmed on unseen games before stopping', async () => {
+  const evaluator = cappedEvaluator({ passed: true, played: 10, failedAt: -1 });
+  const trainer = new Trainer({ config: { ...FAST, seed: 4 }, evaluator, storage: null });
   await trainer.start(5);
 
-  assert.equal(trainer.solved, true, 'the run must be marked solved');
-  assert.equal(trainer.running, false, 'training must stop');
-  assert.equal(trainer.generation, 1, 'it must not run a second generation');
-  assert.equal(trainer.ga.history.at(-1).maxedOut, true, 'the generation reports the max out');
+  assert.equal(evaluator.calls.verifications, 1, 'the champion must be checked, once');
+  assert.equal(trainer.solved, true, 'ten from ten ends the run');
+  assert.equal(trainer.running, false);
+  assert.equal(trainer.verifying.passed, true);
+});
+
+test('a champion that only got lucky keeps training', async () => {
+  // Maxed out while training, then failed the third unseen game.
+  const evaluator = cappedEvaluator({ passed: false, played: 3, failedAt: 2 });
+  const trainer = new Trainer({ config: { ...FAST, seed: 7 }, evaluator, storage: null });
+  await trainer.start(3);
+
+  assert.equal(trainer.solved, false, 'one lucky seed must not end the run');
+  assert.equal(trainer.verifying.passed, false);
+  assert.ok(trainer.generation >= 3, 'training carries on');
+});
+
+test('verification asks for ten unseen games with a budget to reach the cap', async () => {
+  let asked = null;
+  const evaluator = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      if (opts?.verify) { asked = opts.verify; return [{ passed: true, played: 10, games: 10, failedAt: -1 }]; }
+      const results = genomes.map(() => ({ fitness: 1, lines: 0, score: 1, pieces: 1, survivalRate: 1, maxedOutRate: 1 }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+  const trainer = new Trainer({ config: { ...FAST, seed: 8 }, evaluator, storage: null });
+  await trainer.start(1);
+  assert.equal(asked.games, 10);
+  assert.ok(asked.seedBase >= 1_000_000, 'verification seeds must be far from the training ones');
+  assert.ok(asked.maxPieces >= 100_000, 'and long enough to actually reach the cap');
 });
 
 test('a run that never maxes out keeps going', async () => {

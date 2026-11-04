@@ -47,3 +47,15 @@ export function evaluateGenome3D(weights, { seeds = [1], maxPieces = 400 } = {})
     runs,
   };
 }
+
+/** The 3D counterpart of verifyGenome: every game must reach the cap. */
+export function verifyGenome3D(weights, opts = {}) {
+  const { games = 10, seedBase = 7_000_000, maxPieces = 400_000 } = opts;
+  const runs = [];
+  for (let i = 0; i < games; i++) {
+    const run = playGame3D(weights, { seed: seedBase + i, maxPieces });
+    runs.push(run);
+    if (!run.maxedOut) return { passed: false, played: runs.length, games, failedAt: i, runs };
+  }
+  return { passed: true, played: runs.length, games, failedAt: -1, runs };
+}

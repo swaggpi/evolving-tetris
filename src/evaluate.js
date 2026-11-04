@@ -69,3 +69,32 @@ export function evaluateGenome(weights, opts = {}) {
     runs,
   };
 }
+
+/**
+ * Prove a genome is reliably solved rather than luckily seeded.
+ *
+ * Training scores a handful of short games, which is cheap and keeps
+ * selection moving, but it means a champion can max out once on a kind seed
+ * and look finished. This plays `games` fresh games on seeds never used in
+ * training and demands that every single one reaches the cap — pass^k, not
+ * pass@k.
+ *
+ * It stops at the first failure. A genome that is not ready usually tops out
+ * early, so the expected cost of a verification that fails is a fraction of
+ * one that succeeds.
+ *
+ * @param {{games?:number, seedBase?:number, maxPieces?:number}} opts
+ */
+export function verifyGenome(weights, opts = {}) {
+  const { games = 10, seedBase = 7_000_000, maxPieces = 400_000 } = opts;
+  const runs = [];
+
+  for (let i = 0; i < games; i++) {
+    const run = playGame(weights, { seed: seedBase + i, maxPieces });
+    runs.push(run);
+    if (!run.maxedOut) {
+      return { passed: false, played: runs.length, games, failedAt: i, runs };
+    }
+  }
+  return { passed: true, played: runs.length, games, failedAt: -1, runs };
+}

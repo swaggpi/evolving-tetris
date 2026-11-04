@@ -3,11 +3,16 @@
 // injected evaluator.
 
 import { parentPort } from 'node:worker_threads';
-import { evaluateGenome } from '../src/evaluate.js';
-import { evaluateGenome3D } from '../src3d/evaluate3d.js';
+import { evaluateGenome, verifyGenome } from '../src/evaluate.js';
+import { evaluateGenome3D, verifyGenome3D } from '../src3d/evaluate3d.js';
 
-parentPort.on('message', ({ id, genomes, seeds, maxPieces, lookahead, useHold, game }) => {
+parentPort.on('message', ({ id, genomes, seeds, maxPieces, lookahead, useHold, game, verify }) => {
   try {
+    if (verify) {
+      const check = game === '3d' ? verifyGenome3D : verifyGenome;
+      parentPort.postMessage({ id, results: [check(Float64Array.from(genomes[0]), verify)] });
+      return;
+    }
     const evaluate = game === '3d'
       ? (w) => evaluateGenome3D(w, { seeds, maxPieces })
       : (w) => evaluateGenome(w, { seeds, maxPieces, lookahead, useHold });

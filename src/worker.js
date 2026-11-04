@@ -1,11 +1,16 @@
 // Module Web Worker: evaluates a slice of the population off the UI thread.
 
-import { evaluateGenome } from './evaluate.js';
-import { evaluateGenome3D } from '../src3d/evaluate3d.js';
+import { evaluateGenome, verifyGenome } from './evaluate.js';
+import { evaluateGenome3D, verifyGenome3D } from '../src3d/evaluate3d.js';
 
 self.onmessage = (event) => {
-  const { id, genomes, seeds, maxPieces, lookahead, useHold, game } = event.data;
+  const { id, genomes, seeds, maxPieces, lookahead, useHold, game, verify } = event.data;
   try {
+    if (verify) {
+      const check = game === '3d' ? verifyGenome3D : verifyGenome;
+      self.postMessage({ id, results: [check(Float64Array.from(genomes[0]), verify)] });
+      return;
+    }
     const evaluate = game === '3d'
       ? (w) => evaluateGenome3D(w, { seeds, maxPieces })
       : (w) => evaluateGenome(w, { seeds, maxPieces, lookahead, useHold });

@@ -15,6 +15,11 @@ export const DEFAULT_CONFIG = {
   sigmaDecay: 0.995,      // anneal towards exploitation as generations pass
   minSigma: 0.02,
   gamesPerGenome: 3,      // seeds averaged per genome
+  // Confirming a champion: games it has never seen, all of which must reach
+  // the score cap before the run is called finished.
+  verifyGames: 10,
+  verifySeedBase: 7_000_000,
+  verifyMaxPieces: 400_000,
   // Starting cap. It also sets a hard ceiling on fitness (~maxPieces * 4/10
   // lines); once good genomes reach it they all score alike and selection
   // pressure disappears. So it is not fixed: it grows on demand (see below),
@@ -75,6 +80,7 @@ export class GA {
         lines: champion.lines,
         score: champion.score,
         maxedOut: (champion.maxedOutRate ?? 0) > 0,
+      championWeights: Array.from(champion.weights),
         version: GENOME_VERSION,
       };
     }
@@ -101,6 +107,7 @@ export class GA {
       bestScore: champion.score,
       bestLines: champion.lines,
       maxedOut: (champion.maxedOutRate ?? 0) > 0,
+      championWeights: Array.from(champion.weights),
       meanFitness: results.reduce((a, r) => a + r.fitness, 0) / results.length,
       medianLines: ranked[Math.floor(ranked.length / 2)].lines,
       meanScore: results.reduce((a, r) => a + (r.score ?? 0), 0) / results.length,
