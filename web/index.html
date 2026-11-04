@@ -30,6 +30,9 @@
     </p>
 
     <p class="solved" id="solved" hidden></p>
+    <p class="solved" id="s-unsupported" hidden>
+      The 3D view needs WebGL, which this browser has turned off. The 2D view works without it.
+    </p>
 
     <div class="progress" id="progress">
       <div class="progress-track"><span class="progress-fill" id="progress-fill"></span></div>
@@ -42,12 +45,18 @@
     <div class="stage">
       <figure class="champ">
         <canvas id="champ-board"></canvas>
+        <canvas id="well-3d" hidden></canvas>
         <figcaption>Best player so far<span id="champ-origin"></span></figcaption>
       </figure>
 
       <div class="stage-right">
         <figure class="field">
           <canvas id="field"></canvas>
+          <div class="wells" id="wells-3d" hidden>
+            <canvas class="well-small"></canvas>
+            <canvas class="well-small"></canvas>
+            <canvas class="well-small"></canvas>
+          </div>
           <figcaption id="field-caption">This generation, same pieces for everyone</figcaption>
         </figure>
 
@@ -76,6 +85,10 @@
       <label class="pick">Right
         <select id="fo-right"></select>
       </label>
+      <label class="pick">Speed
+        <input type="range" id="fo-speed" min="0" max="6" step="1" value="0">
+        <output id="fo-speed-label">normal</output>
+      </label>
       <button class="btn" id="fo-start">Start match</button>
     </div>
 
@@ -87,46 +100,6 @@
       </div>
     </div>
     <p class="verdict" id="fo-verdict"></p>
-  </section>
-
-  <!-- ================================================================= 3D -->
-  <section class="view" id="view-solid" hidden>
-    <p class="readout">
-      <span class="readout-line">Generation <b id="s-gen">1</b></span>
-      <span class="readout-line">Best score <b id="s-best">—</b></span>
-      <span class="readout-line"><b id="s-layers">0</b> <i>layers this game</i></span>
-    </p>
-
-    <p class="solved" id="s-unsupported" hidden>
-      This view needs WebGL, which your browser has turned off. The 2D training
-      view works without it.
-    </p>
-
-    <div class="stage">
-      <figure class="champ">
-        <canvas id="well-3d"></canvas>
-        <figcaption>Best 3D player<span id="s-origin"></span></figcaption>
-      </figure>
-      <div class="stage-right">
-        <p class="prose-inline">
-          A 5&times;5&times;12 well. A whole horizontal <b>plane</b> has to fill before it
-          clears &mdash; twenty-five cubes rather than ten &mdash; and the pieces are the
-          eight <b>tetracubes</b>. Five are the tetrominoes you know, except that L and J,
-          and S and Z, are the same piece here: in three dimensions you can simply turn
-          them over. The other three only exist in 3D &mdash; a tripod and a pair of
-          screws that are mirror images and cannot be rotated into one another.
-        </p>
-        <p class="prose-inline">
-          It is much harder for a person and <b>easier</b> for the bot, which is the
-          interesting part: 24 orientations in a 5-wide well give roughly 190 placements
-          per piece against 34 in 2D, so there are far more ways to keep the surface flat.
-        </p>
-        <div class="controls">
-          <button class="btn" id="s-pause">Pause</button>
-          <button class="btn quiet" id="s-restart">Start over</button>
-        </div>
-      </div>
-    </div>
   </section>
 
   <!-- ========================================================= HOW IT WORKS -->
@@ -157,6 +130,15 @@
         Early rounds are a massacre &mdash; most players flood their board within a few dozen
         pieces. Within a handful of generations something that plays respectably appears,
         and it was never designed, only selected.
+      </p>
+      <p id="about-3d" hidden>
+        The <b>3D</b> switch puts the same machinery in a 10&times;10&times;16 well. A whole
+        horizontal <b>plane</b> must fill before it clears &mdash; a hundred cubes, so
+        twenty-five pieces at best &mdash; and the pieces are the eight <b>tetracubes</b>.
+        Five are the tetrominoes you know, except that L and J, and S and Z, are one
+        piece each here: in three dimensions you can simply turn them over. The other
+        three only exist in 3D, a tripod and a pair of screws that are mirror images.
+        Drag the well to look around it.
       </p>
       <p class="footnote">
         All of it runs on your machine, in background threads so the animation stays smooth.

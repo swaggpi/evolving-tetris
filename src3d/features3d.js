@@ -62,8 +62,15 @@ export function extractFeatures3D(cells, width, depth, height, pieceCells, plane
   // Surface transitions: filled/empty flips scanning each row and each column
   // of every layer, with the walls counted as solid. The 3D stand-in for 2D
   // row transitions, and what punishes a jagged stack.
-  let surfaceTransitions = 0;
-  for (let z = 0; z < height; z++) {
+  //
+  // Layers above the stack are empty, and an empty layer always contributes
+  // the same count — one flip in and one out of every row and column. Adding
+  // those arithmetically instead of scanning them is what keeps a tall well
+  // affordable: the agent scores a thousand candidates per piece, and early
+  // on almost the whole volume is air.
+  const topZ = height - maxHeight;
+  let surfaceTransitions = topZ * 2 * (width + depth);
+  for (let z = topZ; z < height; z++) {
     for (let y = 0; y < depth; y++) {
       let prev = 1;
       for (let x = 0; x < width; x++) {

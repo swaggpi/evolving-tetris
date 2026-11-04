@@ -36,10 +36,28 @@ void main() {
     + 0.26 * max(dot(vNormal, normalize(vec3(-0.7, -0.2, 0.6))), 0.0);
   vec3 col = vColor.rgb * lit;
 
-  // A darker rim on each face, which reads as the seam between cubes.
+  // Bevel each face like the 2D blocks: within the face, light the two edges
+  // nearest the light and darken the opposite two, then cut a dark seam at
+  // the cube boundary so a wall of cubes does not read as one slab.
   vec3 d = abs(vLocal - 0.5);
   float edge = max(max(d.x, d.y), d.z);
-  col = mix(col, col * 0.45, smoothstep(0.42, 0.5, edge));
+
+  // Distance to the face border, measured across the two axes that are not
+  // this face's normal.
+  vec3 keep = 1.0 - abs(vNormal);
+  vec3 toBorder = (0.5 - d) * keep + abs(vNormal);
+  float border = min(min(toBorder.x, toBorder.y), toBorder.z);
+
+  // Which side of the face is lit: the up-ish and left-ish edges.
+  vec3 bright = step(vLocal, vec3(0.16)) * keep;
+  vec3 dark = step(vec3(0.84), vLocal) * keep;
+  float up = max(bright.z, bright.x);
+  float down = max(dark.z, dark.x);
+  col = mix(col, col + vec3(0.34), up * 0.55);
+  col = mix(col, col * 0.55, down * 0.5);
+
+  col = mix(vec3(0.04, 0.04, 0.06), col, smoothstep(0.0, 0.055, border));
+  col = mix(col, col * 0.4, smoothstep(0.46, 0.5, edge));
 
   frag = vec4(col, vColor.a);
 }`;
@@ -213,11 +231,12 @@ export function createWellPainter(canvas) {
       // Look down into the well at a steep angle, the way Blockout does:
       // from the side you see a silhouette, and the whole point is the floor.
       const centre = [width / 2, depth / 2, height * 0.62];
-      const radius = Math.max(width, depth) * 1.95;
+      const radius = Math.max(width, depth) * (view.distance ?? 1.95);
+      const elevation = view.elevation ?? 0.62;
       const eye = [
         centre[0] + Math.cos(view.angle) * radius,
         centre[1] + Math.sin(view.angle) * radius,
-        centre[2] - height * 1.15,
+        centre[2] - height * elevation * 1.85,
       ];
       // z grows downwards in the game, so "up" for the camera is -z.
       const viewProjection = multiply(

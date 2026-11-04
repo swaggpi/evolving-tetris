@@ -21,7 +21,9 @@ export const Action3D = {
 export class Tetris3D {
   constructor(options = {}) {
     const {
-      width = 5, depth = 5, height = 12,
+      // A 10x10 footprint to match the 2D well's width. A layer is a hundred
+      // cubes, so it takes twenty-five pieces to fill one perfectly.
+      width = 10, depth = 10, height = 16,
       seed = (Math.random() * 2 ** 32) >>> 0,
       previewCount = 3,
       maxScore = MAX_SCORE_3D,

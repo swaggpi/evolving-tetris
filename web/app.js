@@ -121,19 +121,45 @@ let view = 'watch';
 // ------------------------------------------------------------------- views
 
 const VIEWS = ['watch', 'fight', 'solid'];
+let mode = '2d';
+
+/** The trainer whose numbers the shared readout is showing. */
+const active = () => (mode === '3d' ? solid.trainer : trainer);
 
 function show(next) {
-  view = next;
-  for (const name of VIEWS) {
-    $(`view-${name}`).hidden = name !== next;
-    $(`tab-${name}`).setAttribute('aria-selected', String(name === next));
-  }
+  for (const name of VIEWS) $(`tab-${name}`).setAttribute('aria-selected', String(name === next));
+  view = next === 'fight' ? 'fight' : 'watch';
+  mode = next === 'solid' ? '3d' : '2d';
+
+  $('view-watch').hidden = view !== 'watch';
+  $('view-fight').hidden = view !== 'fight';
+  $('about-3d').hidden = mode !== '3d';
+
+  // Swap which boards the training view shows.
+  $('champ-board').hidden = mode === '3d';
+  $('well-3d').hidden = mode !== '3d';
+  $('field').hidden = mode === '3d';
+  $('wells-3d').hidden = mode !== '3d';
+  for (const overlay of document.querySelectorAll('.overlay')) overlay.hidden = mode === '3d';
+
   if (next === 'fight') fillOpponents();
-  // Only one game trains at a time: two populations would halve each other's
-  // throughput for no reason, since you can only watch one.
-  if (next === 'solid') { trainer?.stop(); startSolid(); } else { solid.trainer?.stop(); }
-  if (next === 'watch' && trainer && !trainer.solved && !trainer.running) trainer.start();
+
+  // Only one population trains at a time; you can only watch one.
+  if (mode === '3d') {
+    trainer?.stop();
+    initSolid();
+  } else {
+    solid.trainer?.stop();
+    if (view === 'watch' && trainer && !trainer.solved && !trainer.running) trainer.start();
+  }
+  const t = active();
+  if (t) {
+    $('r-gen').textContent = t.generation + 1;
+    $('r-best').textContent = t.best ? num(t.best.score) : '—';
+    paintRibbon(t);
+  }
 }
+
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => show(button.dataset.view));
 }
@@ -161,7 +187,9 @@ function buildTrainer({ resume = true, seed = null } = {}) {
 }
 
 function onGeneration(stats, t) {
+  if (t !== active()) return;
   $('r-gen').textContent = t.generation + 1;
+  if (mode === '3d' && t.best) solid.best = t.best.weights;
 
   // Maxing out ends the run: nothing can score higher, so there is nothing
   // left to select for.
@@ -181,6 +209,7 @@ function onGeneration(stats, t) {
 
 /** How far through scoring the current generation the workers are. */
 function onProgress(progress, t) {
+  if (t !== active()) return;
   const share = progress.total ? progress.done / progress.total : 0;
   $('progress-fill').style.width = `${(share * 100).toFixed(1)}%`;
   $('progress-text').textContent =
@@ -189,6 +218,7 @@ function onProgress(progress, t) {
 }
 
 function paintRibbon(t) {
+  if (!t) return;
   drawRibbon($('ribbon'), t.ga.history.map((s) => s.bestScore ?? s.bestLines), t.running);
 }
 
@@ -309,29 +339,40 @@ function renderWatch(dt) {
 }
 
 $('btn-pause').addEventListener('click', async () => {
-  if (!trainer) return;
-  if (trainer.running) {
-    await trainer.stop();
+  const t = active();
+  if (!t) return;
+  if (t.running) {
+    await t.stop();
     $('btn-pause').textContent = 'Resume';
   } else {
     $('btn-pause').textContent = 'Pause';
-    trainer.start();
+    t.start();
   }
-  paintRibbon(trainer);
+  paintRibbon(t);
 });
 
 $('btn-restart').addEventListener('click', () => {
   // Instant: the generation in flight is abandoned rather than awaited, which
   // at a high piece cap could otherwise take minutes.
-  if (trainer) trainer.cancel();
-  Trainer.clear();
-  store.clear();
-  field = [];
-  championId = null;
-  champion = null;
-  fromScratch = true;
+  if (mode === '3d') {
+    solid.trainer?.cancel();
+    solid.trainer = null;
+    solid.best = null;
+    solid.champGame = null;
+    solid.wells = [];
+    initSolid();
+  } else {
+    trainer?.cancel();
+    Trainer.clear();
+    store.clear();
+    field = [];
+    championId = null;
+    champion = null;
+    fromScratch = true;
+    trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
+    trainer.start();
+  }
 
-  trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
   $('r-gen').textContent = '1';
   $('r-best').textContent = '—';
   $('progress-fill').style.width = '0%';
@@ -340,8 +381,7 @@ $('btn-restart').addEventListener('click', () => {
   $('solved').hidden = true;
   $('btn-pause').disabled = false;
   $('btn-pause').textContent = 'Pause';
-  paintRibbon(trainer);
-  trainer.start();
+  paintRibbon(active());
 });
 
 // -------------------------------------------------------------- the match
@@ -349,6 +389,39 @@ $('btn-restart').addEventListener('click', () => {
 let fight = null;
 
 const HUMAN = 'you';
+
+/**
+ * Arena speed. The dial starts where the arena has always run and ends at one
+ * placement per frame, which is as fast as anything can be watched: the
+ * spectator stops animating the slide and simply puts each piece where the
+ * player decided to put it.
+ */
+const SPEEDS = [
+  { label: 'normal', movesPerSecond: 42 },
+  { label: 'fast', movesPerSecond: 90 },
+  { label: 'faster', movesPerSecond: 180 },
+  { label: 'blitz', movesPerSecond: 400 },
+  { label: 'very fast', movesPerSecond: 900 },
+  { label: 'ludicrous', movesPerSecond: 2000 },
+  { label: 'a piece per frame', instant: true },
+];
+
+const currentSpeed = () => SPEEDS[Number($('fo-speed').value)] ?? SPEEDS[0];
+
+function applySpeed() {
+  const speed = currentSpeed();
+  $('fo-speed-label').textContent = speed.label;
+  if (!fight) return;
+  for (const side of ['left', 'right']) {
+    const fighter = fight[side];
+    // Only the bots: a human plays at human speed whatever the dial says.
+    if (fighter.kind === HUMAN) continue;
+    fighter.runner.instant = speed.instant === true;
+    fighter.runner.movesPerSecond = speed.movesPerSecond ?? 42;
+  }
+}
+
+$('fo-speed').addEventListener('input', applySpeed);
 
 function fighterOptions() {
   const options = [{ value: HUMAN, label: 'You' }];
@@ -387,7 +460,11 @@ function buildFighter(side, seed) {
   if (select.value === HUMAN) return { kind: HUMAN, runner: new HumanGame({ seed }) };
   const weights = weightsFor(select.value);
   if (!weights) return null;
-  return { kind: 'bot', runner: new Spectator(weights, { seed, movesPerSecond: 42 }) };
+  const speed = currentSpeed();
+  return {
+    kind: 'bot',
+    runner: new Spectator(weights, { seed, movesPerSecond: speed.movesPerSecond ?? 42, instant: speed.instant === true }),
+  };
 }
 
 const gameOf = (fighter) => fighter.runner.game;
@@ -404,6 +481,7 @@ $('fo-start').addEventListener('click', () => {
   $('fo-verdict').textContent = '';
   for (const id of ['score-left', 'score-right']) $(id).classList.remove('winner');
   fight = { left, right, over: false };
+  applySpeed();
 });
 
 function renderFight(dt) {
@@ -451,98 +529,160 @@ function renderFight(dt) {
   }
 }
 
-// ------------------------------------------------------------------- 3D view
+// ---------------------------------------------------------------- 3D mode
+//
+// 3D is not a separate page: it swaps which game the training view is
+// training and watching. Everything around it — the readout, the progress
+// bar, the ribbon, the champion slot — is the same furniture.
 
 const SOLID_CONFIG = {
-  populationSize: 32,
+  populationSize: 24,
   gamesPerGenome: 1,
-  maxPieces: 150,
+  maxPieces: 200,
   eliteCount: 3,
   game: '3d',
 };
-
+const SOLID_ON_SCREEN = 3;
 const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
 
 const solid = {
   trainer: null,
-  painter: undefined,
-  game: null,
+  champPainter: undefined,
+  wellPainters: [],
+  champGame: null,
+  wells: [],
   best: null,
-  angle: 0,
   acc: 0,
+  camera: { angle: 0.6, elevation: 0.62, spin: true },
 };
 
-function startSolid() {
-  if (solid.painter === undefined) {
-    solid.painter = createWellPainter($('well-3d'));
-    if (!solid.painter) $('s-unsupported').hidden = false;
+const solidReady = () => solid.champPainter != null;
+
+function initSolid() {
+  if (solid.champPainter === undefined) {
+    solid.champPainter = createWellPainter($('well-3d')) ?? null;
+    if (!solid.champPainter) {
+      $('s-unsupported').hidden = false;
+      return;
+    }
+    solid.wellPainters = [...document.querySelectorAll('.well-small')].map((c) => createWellPainter(c));
+    attachDrag($('well-3d'));
   }
-  if (!solid.painter) return;
+  if (!solid.champPainter) return;
+
   if (!solid.trainer) {
     solid.trainer = new Trainer({
       config: SOLID_CONFIG,
       evaluator: workerPoolEvaluator(WORKER_URL),
       storage: null,
-      onGeneration(stats, t) {
-        $('s-gen').textContent = t.generation + 1;
-        $('s-best').textContent = num(t.best?.score ?? 0);
-        if (t.best && t.best.weights !== solid.best) {
-          solid.best = t.best.weights;
-          solid.game = null; // restart the shown game with the new champion
-        }
-      },
+      onGeneration: onGeneration,
+      onProgress: onProgress,
     });
   }
   if (!solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
 }
 
-function renderSolid(dt) {
-  if (!solid.painter) return;
-  solid.angle += dt * 0.00016;
+/** Drag to look around the well; the slow spin resumes once you let go. */
+function attachDrag(canvas) {
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let idle = null;
 
-  if (!solid.game || solid.game.over) {
-    solid.game = new Tetris3D({ seed: (Math.random() * 2 ** 31) >>> 0 });
-    $('s-origin').textContent = solid.best ? ' · this run\'s champion' : ' · untrained';
-  }
+  canvas.addEventListener('pointerdown', (event) => {
+    dragging = true;
+    solid.camera.spin = false;
+    lastX = event.clientX;
+    lastY = event.clientY;
+    canvas.setPointerCapture(event.pointerId);
+    clearTimeout(idle);
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    solid.camera.angle += (event.clientX - lastX) * 0.01;
+    solid.camera.elevation = Math.min(1.5, Math.max(-0.25, solid.camera.elevation + (event.clientY - lastY) * 0.006));
+    lastX = event.clientX;
+    lastY = event.clientY;
+  });
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    // Give the viewer a moment before taking the camera back.
+    idle = setTimeout(() => { solid.camera.spin = true; }, 4000);
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+}
 
-  // One placement every so often: 3D pieces have no meaningful slide path, so
-  // they appear where the player decided to put them.
-  solid.acc += dt;
-  if (solid.acc > 260 && solid.best) {
-    solid.acc = 0;
-    const placement = choosePlacement3D(solid.game, Float64Array.from(solid.best));
-    if (placement) solid.game.applyPlacement(placement);
-    else solid.game.over = true;
-  }
+function newWell(index) {
+  const population = solid.trainer.ga.population;
+  return { game: new Tetris3D({ seed: solid.trainer.seeds()[0] }), weights: population[index % population.length], deadFor: 0, acc: 0 };
+}
 
-  const state = solid.game.getState();
+function drawWell(painter, game, size, dim = false) {
+  const state = game.getState();
   if (state.active) state.active.pieceId = PIECE_BY_NAME[state.active.name].id;
-  $('s-layers').textContent = state.layers;
-
-  const size = Math.min(520, Math.max(260, document.querySelector('main').clientWidth * 0.42));
-  solid.painter.draw(state, {
-    angle: solid.angle,
-    colorOf: (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
+  painter.draw(state, {
+    angle: solid.camera.angle,
+    elevation: solid.camera.elevation,
+    colorOf: (id) => (dim ? '#4a4660' : (COLOR_BY_PIECE_ID[id] ?? '#8f8aa3')),
     cssWidth: size,
-    cssHeight: Math.round(size * 1.15),
+    cssHeight: Math.round(size * 1.12),
   });
 }
 
-$('s-pause').addEventListener('click', () => {
-  if (!solid.trainer) return;
-  if (solid.trainer.running) { solid.trainer.stop(); $('s-pause').textContent = 'Resume'; }
-  else { solid.trainer.start(); $('s-pause').textContent = 'Pause'; }
-});
+function renderSolid(dt) {
+  if (!solidReady()) return;
+  if (solid.camera.spin) solid.camera.angle += dt * 0.00013;
 
-$('s-restart').addEventListener('click', () => {
-  solid.trainer?.cancel();
-  solid.trainer = null;
-  solid.best = null;
-  solid.game = null;
-  $('s-gen').textContent = '1';
-  $('s-best').textContent = '—';
-  startSolid();
-});
+  // The champion's own game, played by whatever is currently best.
+  if (!solid.champGame || solid.champGame.over) {
+    if (solid.champGame?.over) {
+      solid.acc -= 1400; // hold the finished well briefly
+      if (solid.acc > -1400) return;
+    }
+    solid.champGame = new Tetris3D({ seed: (Math.random() * 2 ** 31) >>> 0 });
+    solid.acc = 0;
+  }
+  solid.acc += dt;
+  if (solid.acc > 190 && solid.best) {
+    solid.acc = 0;
+    const placement = choosePlacement3D(solid.champGame, Float64Array.from(solid.best));
+    if (placement) solid.champGame.applyPlacement(placement);
+    else solid.champGame.over = true;
+  }
+
+  const champSize = cellFor(10, CELL.champion) * 10;
+  drawWell(solid.champPainter, solid.champGame, champSize);
+
+  // Three of the current population beside it.
+  if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
+    solid.wells = Array.from({ length: SOLID_ON_SCREEN }, (_, i) => newWell(i));
+  }
+  const smallSize = Math.max(110, Math.min(190, (document.querySelector('.stage-right')?.clientWidth ?? 520) / 3 - 14));
+  solid.wells.forEach((well, i) => {
+    const painter = solid.wellPainters[i];
+    if (!painter) return;
+    if (well.game.over) {
+      well.deadFor += dt;
+      if (well.deadFor >= DEAD_DWELL_MS) solid.wells[i] = newWell(i);
+    } else {
+      well.acc += dt;
+      if (well.acc > 150) {
+        well.acc = 0;
+        const placement = choosePlacement3D(well.game, Float64Array.from(well.weights));
+        if (placement) well.game.applyPlacement(placement);
+        else well.game.over = true;
+      }
+    }
+    drawWell(painter, well.game, smallSize, well.game.over);
+  });
+
+  $('r-alive').textContent = solid.wells.filter((w) => !w.game.over).length;
+  $('r-pop').textContent = SOLID_ON_SCREEN;
+  $('field-caption').textContent =
+    `${SOLID_ON_SCREEN} of this generation's ${SOLID_CONFIG.populationSize}, all given the same pieces`;
+}
 
 // --------------------------------------------------------- keyboard routing
 
@@ -567,9 +707,9 @@ function frame(now) {
   // A backgrounded tab returns a huge delta; clamp it.
   const dt = Math.min(now - lastFrame, 50);
   lastFrame = now;
-  if (view === 'watch') renderWatch(dt);
-  else if (view === 'solid') renderSolid(dt);
-  else renderFight(dt);
+  if (view === 'fight') renderFight(dt);
+  else if (mode === '3d') renderSolid(dt);
+  else renderWatch(dt);
   requestAnimationFrame(frame);
 }
 
@@ -592,6 +732,6 @@ trainer = buildTrainer();
 $('r-gen').textContent = trainer.generation + 1;
 if (trainer.best) $('r-best').textContent = num(trainer.best.score);
 paintRibbon(trainer);
-window.addEventListener('resize', () => paintRibbon(trainer));
+window.addEventListener('resize', () => paintRibbon(active()));
 trainer.start();
 requestAnimationFrame(frame);

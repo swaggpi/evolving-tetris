@@ -22,23 +22,42 @@ export function normalize3D(w) {
 
 const scratch = new Float64Array(FEATURE_COUNT_3D);
 
-/** Apply a placement to a copy of the well and reduce it to features. */
+/**
+ * Score a placement by writing it into the well, reading the features, then
+ * putting the well back as it was.
+ *
+ * Copying the whole volume per candidate is what this avoids: a 10x10x16 well
+ * is 1600 cells and the agent scores roughly a thousand candidates a piece.
+ * Only a placement that completes a layer needs the slower copy, and those
+ * are rare.
+ */
 export function scorePlacement3D(game, placement, weights) {
   const { width, depth, height } = game;
   const area = width * depth;
-  const cells = game.cells.slice();
+  const well = game.cells;
   const id = PIECE_BY_NAME[placement.name].id;
-  for (const [x, y, z] of placement.cells) cells[(z * depth + y) * width + x] = id;
+
+  const written = [];
+  for (const [x, y, z] of placement.cells) {
+    const i = (z * depth + y) * width + x;
+    written.push(i);
+    well[i] = id;
+  }
 
   const planes = [];
-  for (let z = 0; z < height; z++) {
+  for (const [, , z] of placement.cells) {
+    if (planes.includes(z)) continue;
     let full = true;
     for (let i = z * area; i < (z + 1) * area; i++) {
-      if (cells[i] === 0) { full = false; break; }
+      if (well[i] === 0) { full = false; break; }
     }
     if (full) planes.push(z);
   }
+  planes.sort((a, b) => a - b);
+
+  let cells = well;
   if (planes.length) {
+    cells = well.slice();
     let write = height - 1;
     let next = planes.length - 1;
     for (let z = height - 1; z >= 0; z--) {
@@ -50,6 +69,9 @@ export function scorePlacement3D(game, placement, weights) {
   }
 
   const f = extractFeatures3D(cells, width, depth, height, placement.cells, planes, scratch);
+
+  for (const i of written) well[i] = 0;
+
   let score = 0;
   for (let i = 0; i < f.length; i++) score += weights[i] * f[i];
   return score;

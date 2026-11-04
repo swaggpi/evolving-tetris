@@ -21,6 +21,11 @@
 
 * { box-sizing: border-box; }
 
+/* A display rule on an element type beats the hidden attribute, and both
+   `canvas { display: block }` and `.wells { display: flex }` below would
+   otherwise keep hidden boards on screen. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -365,3 +370,21 @@ kbd {
 /* Words over a board: the painter draws cells, this draws GAME OVER. */
 .champ, .field, .arena { position: relative; }
 .overlay { position: absolute; left: 0; top: 0; pointer-events: none; }
+
+/* Three wells side by side, in place of the twelve flat boards. */
+.wells { display: flex; gap: 12px; flex-wrap: wrap; }
+.well-small {
+  box-sizing: content-box;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(11, 11, 16, 0.85);
+}
+#well-3d { cursor: grab; touch-action: none; }
+#well-3d:active { cursor: grabbing; }
+
+.pick input[type="range"] { width: 120px; accent-color: var(--lav); }
+.pick output {
+  min-width: 11ch;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+}
