@@ -344,6 +344,32 @@ function loadSettings() {
   }
 }
 
+/**
+ * The seed for a run on this browser.
+ *
+ * One number decides everything about a run: the starting population, every
+ * mutation, and the piece sequences each generation is scored on
+ * (`seed + generation * 1000 + i`). Leaving it at the library default meant
+ * every visitor on every device played out the identical run — the same
+ * 400, 400, 10,000 to four decimal places. It is drawn once per browser and
+ * kept, so a reload resumes the same run while someone else's differs, and
+ * Start over draws a fresh one.
+ */
+function runSeed(which) {
+  const key = `seed-${which}`;
+  const saved = loadSettings()[key];
+  if (Number.isFinite(saved)) return saved;
+  const fresh = (Math.random() * 2 ** 31) >>> 0;
+  saveSettings({ [key]: fresh });
+  return fresh;
+}
+
+const newRunSeed = (which) => {
+  const fresh = (Math.random() * 2 ** 31) >>> 0;
+  saveSettings({ [`seed-${which}`]: fresh });
+  return fresh;
+};
+
 function saveSettings(patch) {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...loadSettings(), ...patch }));
@@ -391,9 +417,7 @@ function applyEffort() {
 
 function buildTrainer({ resume = true, seed = null } = {}) {
   const evaluator = workerPoolEvaluator(WORKER_URL, workersFor());
-  // Everything is seeded, so without a fresh seed every "Start over" would
-  // replay the identical run, piece for piece.
-  const config = seed === null ? CONFIG : { ...CONFIG, seed };
+  const config = { ...CONFIG, seed: seed ?? runSeed('2d') };
   const options = { config, evaluator, onGeneration, onProgress, onVerify };
   return (resume && Trainer.load(options)) || new Trainer(options);
 }
@@ -633,6 +657,7 @@ $('btn-restart').addEventListener('click', () => {
   if (mode === '3d') {
     solid.trainer?.cancel();
     Trainer.clear(undefined, SOLID_CHECKPOINT);
+    newRunSeed('3d'); // a different run, not a replay of the same one
     solid.trainer = null;
     solid.best = null;
     solid.champGame = null;
@@ -647,7 +672,7 @@ $('btn-restart').addEventListener('click', () => {
     field = [];
     championId = null;
     champion = null;
-      trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
+      trainer = buildTrainer({ resume: false, seed: newRunSeed('2d') });
     trainer.start();
   }
 
@@ -994,7 +1019,7 @@ function initSolid() {
     // Resume where this browser left off, the same way the 2D run does. A 3D
     // generation takes minutes, so losing one to a reload is expensive.
     const options = {
-      config: SOLID_CONFIG,
+      config: { ...SOLID_CONFIG, seed: runSeed('3d') },
       evaluator: workerPoolEvaluator(WORKER_URL, workersFor()),
       storageKey: SOLID_CHECKPOINT,
       onGeneration,
