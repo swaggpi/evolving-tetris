@@ -216,7 +216,7 @@ function describeEffort() {
   // which tells nobody anything.
   const share = Math.round((n / CORES) * 100);
   const state = !t || !t.running ? ' · idle' : '';
-  $('effort-label').textContent = `${n} of ${CORES} cores · ~${share}%${state}`;
+  $('effort-label').textContent = `${n}/${CORES} cores · ~${share}%${state}`;
 }
 
 function applyEffort() {
@@ -242,6 +242,8 @@ function onGeneration(stats, t) {
   $('r-gen').textContent = t.generation + 1;
   if (mode === '3d' && t.best && t.best.weights !== solid.best) {
     solid.best = t.best.weights;
+    // The open scan belongs to the previous genome; start the next piece with
+    // the new one rather than finishing someone else's decision.
     solid.chooser = null;
   }
 
@@ -717,12 +719,17 @@ function renderSolid(dt) {
     solid.deadFor = 0;
   }
 
+  // Until the first generation has been scored there is no champion yet, so
+  // play an untrained genome rather than leaving the well sitting empty. It
+  // plays badly, which is the honest picture of generation one.
+  const showing = solid.best ?? solid.trainer?.ga.population[0] ?? null;
+
   if (solid.champGame.over) {
     solid.deadFor += dt;
     if (solid.deadFor >= DEAD_DWELL_MS) solid.champGame = null;
-  } else if (solid.best && !frozen) {
+  } else if (showing && !frozen) {
     if (!solid.chooser) {
-      solid.chooser = createChooser3D(solid.champGame, Float64Array.from(solid.best));
+      solid.chooser = createChooser3D(solid.champGame, Float64Array.from(showing));
       solid.elapsed = 0;
     }
     solid.elapsed += dt;
@@ -736,7 +743,9 @@ function renderSolid(dt) {
 
   const champSize = cellFor(10, CELL.champion) * 10;
   drawWell(solid.champPainter, solid.champGame, champSize, solid.champGame.over);
-  $('champ-origin').textContent = solid.best ? ' · this run\'s champion' : ' · untrained';
+  $('champ-origin').textContent = solid.best
+    ? ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`
+    : ' · untrained, generation 1';
 
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {

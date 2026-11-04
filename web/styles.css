@@ -384,10 +384,17 @@ kbd {
 
 .pick input[type="range"] { width: 120px; accent-color: var(--lav); }
 .pick output {
-  min-width: 11ch;
+  /* Fixed width and tabular figures: the text changes on every click, and a
+     label that resizes drags the whole control along the row with it. In
+     pixels, not ch, because ch depends on the font actually loading. */
+  width: 200px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   font: 500 12px/1 var(--mono);
+  white-space: nowrap;
 }
+#fo-speed-label { width: 140px; }
 
 /* --------------------------------------------------- the 3D on/off switch */
 .toggle {
