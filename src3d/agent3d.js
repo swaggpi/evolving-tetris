@@ -119,6 +119,22 @@ export function createChooser3D(game, weights) {
     },
 
     /**
+     * Score up to `fraction` of the way through the list, so the caller can
+     * pace a decision against the clock and land every piece at the same
+     * interval however many placements this particular piece happens to
+     * have. Piece counts swing from a few hundred to a thousand, which is
+     * what made pieces drop at visibly irregular times.
+     */
+    advanceTo(fraction) {
+      const target = Math.min(placements.length, Math.ceil(fraction * placements.length));
+      for (; index < target; index++) {
+        const score = scorePlacement3D(game, placements[index], weights);
+        if (score > bestScore) { bestScore = score; best = placements[index]; }
+      }
+      return index >= placements.length ? best : null;
+    },
+
+    /**
      * Score for about `ms` milliseconds. A time budget rather than a count,
      * because the same number of placements costs very different amounts on
      * a phone and on a desktop, and what has to stay constant is the frame.

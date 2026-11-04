@@ -164,8 +164,8 @@ function retune() {
 function show(next) {
   view = next;
   if (next === 'fight') fillOpponents();
-  layout();
   retune();
+  layout();
 }
 
 $('effort').addEventListener('change', applyEffort);
@@ -173,8 +173,8 @@ $('effort').addEventListener('input', describeEffort);
 
 $('toggle-3d').addEventListener('change', (event) => {
   mode = event.target.checked ? '3d' : '2d';
-  layout();
   retune();
+  layout();
 });
 
 for (const button of document.querySelectorAll('[data-view]')) {
@@ -589,19 +589,22 @@ function renderFight(dt) {
 // training and watching. Everything around it — the readout, the progress
 // bar, the ribbon, the champion slot — is the same furniture.
 
+// Smaller and shorter than the 2D run: a 10x10 well costs around ten times
+// as much per piece, and a generation that takes half a minute means the
+// champion on screen is stale almost all of the time.
 const SOLID_CONFIG = {
-  populationSize: 24,
+  populationSize: 16,
   gamesPerGenome: 1,
-  maxPieces: 200,
-  eliteCount: 3,
+  maxPieces: 120,
+  eliteCount: 2,
   game: '3d',
 };
 const SOLID_ON_SCREEN = 3;
-// Milliseconds of placement scoring allowed per frame, split between the
-// champion and the three smaller wells. A 60fps frame is 16.7ms and the
-// drawing needs most of it, so the agent gets a slice of what is left.
-const CHAMP_MS = 2.2;
-const WELL_MS = 1.1;
+// How long a piece takes to be decided and land. Pacing by time rather than
+// by work keeps the drop rate steady: the number of placements to consider
+// swings from a few hundred to a thousand depending on the stack.
+const CHAMP_PIECE_MS = 420;
+const WELL_PIECE_MS = 620;
 const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
 
 const solid = {
@@ -682,6 +685,7 @@ function newWell(index) {
     weights: population[index % population.length],
     deadFor: 0,
     chooser: null,
+    elapsed: 0,
   };
 }
 
@@ -704,21 +708,25 @@ function renderSolid(dt) {
   // delta, so pausing has to stop them explicitly: dt alone will not.
   const frozen = dt === 0;
 
-  // The champion's own game, played by whatever is currently best.
-  if (!solid.champGame || solid.champGame.over) {
-    if (solid.champGame?.over) {
-      solid.acc -= 1400; // hold the finished well briefly
-      if (solid.acc > -1400) return;
-    }
+  // The champion's own game. A finished well is held for a moment, greyed,
+  // before a fresh one starts — the same courtesy the small wells get.
+  if (!solid.champGame) {
     solid.champGame = new Tetris3D({ seed: (Math.random() * 2 ** 31) >>> 0 });
     solid.chooser = null;
-    solid.acc = 0;
+    solid.elapsed = 0;
+    solid.deadFor = 0;
   }
-  // Scoring a thousand placements in one call blocked for up to 200ms and
-  // dropped frames; the scan is spread over several instead.
-  if (solid.best && !frozen) {
-    if (!solid.chooser) solid.chooser = createChooser3D(solid.champGame, Float64Array.from(solid.best));
-    const placement = solid.chooser.advanceFor(CHAMP_MS);
+
+  if (solid.champGame.over) {
+    solid.deadFor += dt;
+    if (solid.deadFor >= DEAD_DWELL_MS) solid.champGame = null;
+  } else if (solid.best && !frozen) {
+    if (!solid.chooser) {
+      solid.chooser = createChooser3D(solid.champGame, Float64Array.from(solid.best));
+      solid.elapsed = 0;
+    }
+    solid.elapsed += dt;
+    const placement = solid.chooser.advanceTo(solid.elapsed / CHAMP_PIECE_MS);
     if (solid.chooser.done) {
       solid.chooser = null;
       if (placement) solid.champGame.applyPlacement(placement);
@@ -727,7 +735,8 @@ function renderSolid(dt) {
   }
 
   const champSize = cellFor(10, CELL.champion) * 10;
-  drawWell(solid.champPainter, solid.champGame, champSize);
+  drawWell(solid.champPainter, solid.champGame, champSize, solid.champGame.over);
+  $('champ-origin').textContent = solid.best ? ' · this run\'s champion' : ' · untrained';
 
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
@@ -741,8 +750,12 @@ function renderSolid(dt) {
       if (well.deadFor >= DEAD_DWELL_MS) solid.wells[i] = newWell(i);
       return;
     }
-    if (!well.chooser) well.chooser = createChooser3D(well.game, Float64Array.from(well.weights));
-    const placement = well.chooser.advanceFor(WELL_MS);
+    if (!well.chooser) {
+      well.chooser = createChooser3D(well.game, Float64Array.from(well.weights));
+      well.elapsed = 0;
+    }
+    well.elapsed += dt;
+    const placement = well.chooser.advanceTo(well.elapsed / WELL_PIECE_MS);
     if (well.chooser.done) {
       well.chooser = null;
       if (placement) well.game.applyPlacement(placement);
