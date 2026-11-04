@@ -297,8 +297,29 @@ const num = (v) => Math.round(v).toLocaleString();
 // threads, because that is the thing that actually costs: each one pins a
 // core while it scores its share of the generation.
 
-const CORES = navigator.hardwareConcurrency || 4;
-const MAX_WORKERS = Math.max(1, CORES - 1);
+/**
+ * What the machine says it has. The number is advisory: privacy browsers
+ * report 2 whatever the hardware, Safari caps it, and it counts logical
+ * cores rather than physical ones, so treat it as a ceiling to stay under
+ * and not as a measurement.
+ */
+function reportedCores() {
+  const n = Number(navigator.hardwareConcurrency);
+  if (!Number.isFinite(n) || n < 1) return 4; // not implemented: assume modest
+  return Math.min(Math.round(n), 64);
+}
+
+const CORES = reportedCores();
+
+/**
+ * Always leave the page a thread to draw on, and never spawn more workers
+ * than there is work to split: past about a dozen each one gets a genome or
+ * two and the messaging costs more than it saves.
+ */
+const MAX_WORKERS = Math.min(16, Math.max(1, CORES - 1));
+
+/** With one worker there is nothing to choose, so the dial is not shown. */
+const EFFORT_ADJUSTABLE = MAX_WORKERS > 1;
 const SETTINGS_KEY = 'tetris-settings-v1';
 
 /** The switches a visitor set last time. They are preferences, not state. */
@@ -319,11 +340,18 @@ function saveSettings(patch) {
 }
 
 function wantedWorkers() {
-  return Math.max(1, Math.min(MAX_WORKERS, Number($('effort').value)));
+  const asked = Number($('effort').value);
+  return Math.max(1, Math.min(MAX_WORKERS, Number.isFinite(asked) ? asked : 1));
 }
 
+/**
+ * The 3D view does real work on the main thread every frame, so it keeps one
+ * more core free than the 2D one — but never fewer than a single worker.
+ */
+const workersFor = (which) => (which === '3d' ? Math.max(1, wantedWorkers() - 1) : wantedWorkers());
+
 function describeEffort() {
-  const n = wantedWorkers();
+  const n = workersFor(mode);
   const t = active();
   // Workers run flat out while a generation is being scored, so the share of
   // the machine is simply how many of its cores are allowed to be busy.
@@ -335,8 +363,8 @@ function describeEffort() {
 }
 
 function applyEffort() {
-  const n = wantedWorkers();
-  for (const t of [trainer, solid.trainer]) {
+  for (const [which, t] of [['2d', trainer], ['3d', solid.trainer]]) {
+    const n = workersFor(which);
     if (!t || t.evaluator.size === n) continue;
     t.setEvaluator(workerPoolEvaluator(WORKER_URL, n));
   }
@@ -344,7 +372,7 @@ function applyEffort() {
 }
 
 function buildTrainer({ resume = true, seed = null } = {}) {
-  const evaluator = workerPoolEvaluator(WORKER_URL, wantedWorkers());
+  const evaluator = workerPoolEvaluator(WORKER_URL, workersFor('2d'));
   // Everything is seeded, so without a fresh seed every "Start over" would
   // replay the identical run, piece for piece.
   const config = seed === null ? CONFIG : { ...CONFIG, seed };
@@ -959,7 +987,7 @@ function initSolid() {
       config: SOLID_CONFIG,
       // One fewer than the dial asks for: the 3D view does real work on the
       // main thread every frame and must not be starved by its own training.
-      evaluator: workerPoolEvaluator(WORKER_URL, Math.max(1, wantedWorkers() - 1)),
+      evaluator: workerPoolEvaluator(WORKER_URL, workersFor('3d')),
       storage: null,
       onGeneration,
       onProgress,
@@ -1246,8 +1274,12 @@ try {
 }
 
 const settings = loadSettings();
+$('effort').min = '1';
 $('effort').max = String(MAX_WORKERS);
-$('effort').value = String(Math.max(1, Math.min(MAX_WORKERS, settings.workers ?? Math.round(MAX_WORKERS / 2))));
+$('effort').value = String(Math.max(1, Math.min(MAX_WORKERS, settings.workers ?? Math.ceil(MAX_WORKERS / 2))));
+// A slider with one position would be a lie; say the number instead.
+$('effort').hidden = !EFFORT_ADJUSTABLE;
+if (!EFFORT_ADJUSTABLE) $('effort').closest('.pick').firstChild.textContent = 'Using ';
 describeEffort();
 $('x-pop').textContent = CONFIG.populationSize;
 trainer = buildTrainer();

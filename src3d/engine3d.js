@@ -12,6 +12,21 @@ export const MAX_SCORE_3D = 500_000_000;
 // A layer is 2.5x the cells of a 2D line, so it pays about that much more.
 const LAYER_SCORES = [0, 400, 1200, 2400, 4000];
 
+// Per step of a combo, per level. Four times the 2D figure, in proportion to
+// what a layer pays against a line.
+const COMBO_STEP = 200;
+
+/**
+ * What counts as difficult, and so earns the back-to-back bonus.
+ *
+ * In 2D that means a tetris or a spin. There are no spins here, so it is any
+ * clear of two planes at once: a piece is four cubes, so it has to complete
+ * two hundred-cube planes in a single placement, each already missing exactly
+ * the cells it fills. Rare enough to be worth chasing, which is the point —
+ * a bot clearing one layer at a time should have something to reach for.
+ */
+const isDifficult = (layers) => layers >= 2;
+
 export const Action3D = {
   LEFT: 'left', RIGHT: 'right', FORWARD: 'forward', BACK: 'back',
   ROLL: 'roll', PITCH: 'pitch', YAW: 'yaw',
@@ -45,6 +60,10 @@ export class Tetris3D {
     this.score = 0;
     this.layers = 0;
     this.level = 1;
+    /** Consecutive clearing placements; -1 means the chain is broken. */
+    this.combo = -1;
+    /** Whether the last clear was a difficult one. */
+    this.backToBack = false;
     this.over = false;
     this.maxedOut = false;
     this.lastClear = null;
@@ -216,8 +235,7 @@ export class Tetris3D {
       this.cells.fill(0, 0, (write + 1) * area);
     }
 
-    const gained = LAYER_SCORES[planes.length] * this.level;
-    this.score += gained;
+    const gained = this._applyScore(planes.length);
     this.layers += planes.length;
     // Layers are rare, so the level climbs every five rather than every ten.
     this.level = Math.floor(this.layers / 5) + 1;
@@ -236,6 +254,33 @@ export class Tetris3D {
 
     this._spawn();
     return this.lastClear;
+  }
+
+  /**
+   * Guideline scoring, in three dimensions: the clear itself, multiplied by
+   * the level, with a combo bonus for clearing on consecutive placements and
+   * half as much again for a difficult clear following another.
+   */
+  _applyScore(cleared) {
+    const before = this.score;
+
+    if (cleared === 0) {
+      this.combo = -1;
+      return 0;
+    }
+
+    const difficult = isDifficult(cleared);
+    let base = LAYER_SCORES[cleared];
+    if (difficult && this.backToBack) base = Math.floor(base * 1.5);
+    this.score += base * this.level;
+
+    // The first clear of a chain is combo 0 and pays nothing extra; the
+    // bonus starts with the second.
+    this.combo += 1;
+    if (this.combo > 0) this.score += COMBO_STEP * this.combo * this.level;
+
+    this.backToBack = difficult;
+    return this.score - before;
   }
 
   // ------------------------------------------------------------------ AI access
@@ -299,6 +344,8 @@ export class Tetris3D {
       score: this.score,
       layers: this.layers,
       level: this.level,
+      combo: this.combo,
+      backToBack: this.backToBack,
       over: this.over,
       maxedOut: this.maxedOut,
       lastClear: this.lastClear,
