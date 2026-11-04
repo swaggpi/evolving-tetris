@@ -662,6 +662,7 @@ function startSolidFight() {
 function renderSolidFight(dt) {
   const spin = dt * 0.00032;
   for (const camera of solid.arenaCameras) if (camera.spin) camera.angle += spin;
+  easeCameras();
 
   for (const side of ['left', 'right']) {
     const fighter = fight[side];
@@ -683,7 +684,7 @@ function renderSolidFight(dt) {
   if (solid.arenaPainter === undefined) {
     solid.arenaPainter = createWellPainter($('arena-3d')) ?? null;
     if (solid.arenaPainter) {
-      attachDrag($('arena-3d'), (event, canvas) => solid.arenaCameras[event.offsetX < canvas.clientWidth / 2 ? 0 : 1]);
+      attachControls($('arena-3d'), (event, canvas) => solid.arenaCameras[event.offsetX < canvas.clientWidth / 2 ? 0 : 1]);
     }
   }
 
@@ -696,6 +697,7 @@ function renderSolidFight(dt) {
         state,
         angle: solid.arenaCameras[i]?.angle,
         elevation: solid.arenaCameras[i]?.elevation,
+        distance: solid.arenaCameras[i]?.shown,
         colorOf: fight[side].game.over ? () => '#4a4660' : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
       };
     }), {
@@ -812,7 +814,39 @@ const WELL_PIECE_MS = 620;
 const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
 
 /** A camera per well, so each can be turned around on its own. */
-const newCamera = (angle) => ({ angle, elevation: 0.62, spin: true, idle: null });
+const DISTANCE = { default: 1.95, min: 0.95, max: 4.2 };
+
+const newCamera = (angle) => ({
+  angle,
+  elevation: 0.62,
+  spin: true,
+  idle: null,
+  // The wheel moves `distance`; `shown` chases it, which is what makes
+  // zooming glide instead of stepping once per notch.
+  distance: DISTANCE.default,
+  shown: DISTANCE.default,
+});
+
+const allCameras = () => [solid.camera, ...solid.cameras, ...solid.arenaCameras];
+
+/**
+ * Ease every camera towards its target.
+ *
+ * The step comes from elapsed time rather than a fixed fraction per frame,
+ * so the glide takes the same wall-clock time at 60fps or at 20. It uses the
+ * real frame delta, not the one paused play zeroes out: looking around a
+ * frozen board is still looking around, and zoom was dead while paused when
+ * this shared the game's clock.
+ */
+let cameraDt = 16;
+function easeCameras() {
+  const k = 1 - Math.exp(-cameraDt / 90);
+  for (const camera of allCameras()) {
+    if (!camera) continue;
+    if (Math.abs(camera.distance - camera.shown) < 0.0005) camera.shown = camera.distance;
+    else camera.shown += (camera.distance - camera.shown) * k;
+  }
+}
 
 const solid = {
   trainer: null,
@@ -842,8 +876,8 @@ function initSolid() {
     solid.rowPainter = createWellPainter($('wells-3d'));
     // The champion has its own camera; the three small wells share a canvas,
     // so which one a drag turns is worked out from where the pointer went down.
-    attachDrag($('well-3d'), () => solid.camera);
-    attachDrag($('wells-3d'), (event, canvas) => {
+    attachControls($('well-3d'), () => solid.camera);
+    attachControls($('wells-3d'), (event, canvas) => {
       const share = canvas.clientWidth / SOLID_ON_SCREEN;
       const index = Math.max(0, Math.min(SOLID_ON_SCREEN - 1, Math.floor(event.offsetX / share)));
       return solid.cameras[index];
@@ -865,8 +899,8 @@ function initSolid() {
   if (!paused && !solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
 }
 
-/** Drag to look around a well; its spin resumes once you let go. */
-function attachDrag(canvas, cameraFor) {
+/** Drag to look around a well, scroll to zoom. */
+function attachControls(canvas, cameraFor) {
   let camera = null;
   let lastX = 0;
   let lastY = 0;
@@ -898,6 +932,19 @@ function attachDrag(canvas, cameraFor) {
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
+
+  canvas.addEventListener('wheel', (event) => {
+    const target = cameraFor(event, canvas);
+    if (!target) return;
+    // The page must not scroll out from under a well being zoomed, so this
+    // listener is not passive.
+    event.preventDefault();
+    // Scale rather than add: a notch should feel the same close up and far
+    // away. deltaMode 1 is lines rather than pixels, on Firefox.
+    const step = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+    const next = target.distance * Math.exp(step * 0.0012);
+    target.distance = Math.min(DISTANCE.max, Math.max(DISTANCE.min, next));
+  }, { passive: false });
 }
 
 /**
@@ -928,6 +975,7 @@ function drawWell(painter, game, size, dim = false) {
   painter.draw(state, {
     angle: solid.camera.angle,
     elevation: solid.camera.elevation,
+    distance: solid.camera.shown,
     colorOf: (id) => (dim ? '#4a4660' : (COLOR_BY_PIECE_ID[id] ?? '#8f8aa3')),
     cssWidth: size,
     cssHeight: Math.round(size * 1.12),
@@ -940,6 +988,7 @@ function renderSolid(dt) {
   const spin = dt * 0.00032;
   if (solid.camera.spin) solid.camera.angle += spin;
   for (const camera of solid.cameras) if (camera.spin) camera.angle += spin;
+  easeCameras();
   // The choosers work in their own time budget rather than off the frame
   // delta, so pausing has to stop them explicitly: dt alone will not.
   const frozen = dt === 0;
@@ -1028,6 +1077,7 @@ function renderSolid(dt) {
         state,
         angle: solid.cameras[i]?.angle,
         elevation: solid.cameras[i]?.elevation,
+        distance: solid.cameras[i]?.shown,
         colorOf: well.game.over
           ? () => '#4a4660'
           : (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
@@ -1074,8 +1124,11 @@ let reportedFailure = false;
 function frame(now) {
   // A backgrounded tab returns a huge delta; clamp it.
   // Paused freezes the games on screen too: the frame still draws, it just
-  // advances nothing.
-  const dt = paused ? 0 : Math.min(now - lastFrame, 50);
+  // advances nothing. The camera keeps its own clock, so it can still be
+  // turned and zoomed while play is stopped.
+  const elapsed = Math.min(now - lastFrame, 50);
+  cameraDt = elapsed;
+  const dt = paused ? 0 : elapsed;
   lastFrame = now;
   try {
     if (view === 'fight') renderFight(dt);

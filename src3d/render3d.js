@@ -358,6 +358,7 @@ export function createWellPainter(canvas) {
           colorOf: entry.colorOf ?? view.colorOf,
           angle: entry.angle ?? view.angle,
           elevation: entry.elevation ?? view.elevation,
+          distance: entry.distance ?? view.distance,
         }, { x: i * (each + gap), y: 0, w: each, h: height });
       });
       gl.disable(gl.SCISSOR_TEST);
