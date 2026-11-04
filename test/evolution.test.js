@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GA, crossover, gaussian } from '../src/ga.js';
+import { MAX_SCORE } from '../src/engine.js';
 import { BASELINE_WEIGHTS, normalize, randomWeights } from '../src/agent.js';
 import { evaluateGenome, playGame } from '../src/evaluate.js';
 import { Trainer, inlineEvaluator } from '../src/trainer.js';
@@ -206,13 +207,13 @@ test('a champion that only got lucky keeps training', async () => {
   assert.ok(trainer.generation >= 3, 'training carries on');
 });
 
-test('verification asks for ten unseen games with a budget to reach the cap', async () => {
+test('verification asks for ten unseen games against the solve target', async () => {
   let asked = null;
   const evaluator = {
     size: 1,
     evaluate: async (genomes, opts, onProgress) => {
       if (opts?.verify) { asked = opts.verify; return [{ passed: true, played: 10, games: 10, failedAt: -1 }]; }
-      const results = genomes.map(() => ({ fitness: 1, lines: 0, score: 1, pieces: 1, survivalRate: 1, maxedOutRate: 1 }));
+      const results = genomes.map(() => ({ fitness: 1, lines: 0, score: 100_000_000, pieces: 1, survivalRate: 1, maxedOutRate: 0 }));
       if (onProgress) onProgress(genomes.length, genomes.length, results);
       return results;
     },
@@ -222,7 +223,9 @@ test('verification asks for ten unseen games with a budget to reach the cap', as
   await trainer.start(1);
   assert.equal(asked.games, 10);
   assert.ok(asked.seedBase >= 1_000_000, 'verification seeds must be far from the training ones');
-  assert.ok(asked.maxPieces >= 100_000, 'and long enough to actually reach the cap');
+  assert.ok(asked.maxPieces >= 100_000, 'and long enough to actually reach the target');
+  assert.equal(asked.target, 100_000_000, 'the bar is the target, not the counter ceiling');
+  assert.ok(asked.target < MAX_SCORE, 'and the ceiling sits above it, so scores can still spread');
 });
 
 test('a run that never maxes out keeps going', async () => {
@@ -271,4 +274,30 @@ test('progress is announced when a generation starts, not only as it lands', asy
   });
   await trainer.start(2);
   assert.ok(seen.includes(0), `a generation must announce itself at zero, saw ${JSON.stringify(seen)}`);
+});
+
+test('the counter ceiling sits well above the bar, so scores keep spreading', () => {
+  // With the two equal, every strong genome would score exactly the ceiling
+  // and selection between them would collapse — the saturation problem again,
+  // one level up.
+  assert.ok(MAX_SCORE >= 100_000_000 * 2, `ceiling ${MAX_SCORE} leaves no headroom above the target`);
+});
+
+test('a champion short of the target is never even checked', async () => {
+  let verifications = 0;
+  const evaluator = {
+    size: 1,
+    evaluate: async (genomes, opts, onProgress) => {
+      if (opts?.verify) { verifications += 1; return [{ passed: true, played: 10, games: 10, failedAt: -1 }]; }
+      // Comfortably good, but an order of magnitude below the bar.
+      const results = genomes.map(() => ({ fitness: 1e9, lines: 0, score: 9_000_000, pieces: 100, survivalRate: 1, maxedOutRate: 0 }));
+      if (onProgress) onProgress(genomes.length, genomes.length, results);
+      return results;
+    },
+    dispose() {},
+  };
+  const trainer = new Trainer({ config: { ...FAST, seed: 9 }, evaluator, storage: null });
+  await trainer.start(3);
+  assert.equal(verifications, 0, 'verification is expensive and must not run speculatively');
+  assert.equal(trainer.solved, false);
 });

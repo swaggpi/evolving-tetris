@@ -24,11 +24,11 @@ cpSync(join(root, 'src'), join(out, 'src'), { recursive: true });
 // src3d/ imports ../src/, which resolves the same way once both sit side by
 // side in the output, so only the page's own paths need rewriting.
 cpSync(join(root, 'src3d'), join(out, 'src3d'), { recursive: true });
-for (const file of ['index.html', 'styles.css', 'pretrained.json']) {
+for (const file of ['index.html', 'styles.css', 'pretrained.json', 'pretrained3d.json']) {
   try {
     cpSync(join(root, 'web', file), join(out, file));
   } catch (error) {
-    if (file === 'pretrained.json') console.warn('no pretrained.json — the page will start from random weights');
+    if (file.startsWith('pretrained')) console.warn(`no ${file} — that mode will start from random weights`);
     else throw error;
   }
 }

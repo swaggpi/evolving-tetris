@@ -154,9 +154,22 @@
         genome stops dying almost at once, and its games then end because the budget ran
         out rather than because it played badly &mdash; so a better genome has no way to
         show it and selection stalls. The cap doubles whenever most of the champion's
-        games survive to the end of it. The score counter stops at <b>100,000,000</b>;
-        nothing can score past that, so a run that reaches it has been won and training
-        halts there.
+        games survive to the end of it.
+      </p>
+      <p>
+        A run is finished when a player scores <b>100,000,000</b> in <b>ten games in a
+        row</b> on seeds it has never been trained against. One big score proves nothing:
+        the few short games used during training are seeds the run has been selecting
+        against, so a kind one can make an ordinary genome look finished. Only the
+        champion is ever put through this, and the check abandons the attempt at the
+        first game that falls short, so rejecting a lucky one costs almost nothing.
+      </p>
+      <p>
+        The score counter itself does not stop until <b>500,000,000</b>, five times the
+        bar. That gap is deliberate. If the ceiling were the target, every genome good
+        enough to reach it would score exactly the same number and there would be nothing
+        left to choose between them &mdash; the same way a piece cap flattens the signal,
+        one level up.
       </p>
       <p id="about-3d" hidden>
         The <b>3D</b> switch puts the same machinery in a 10&times;10&times;16 well where a

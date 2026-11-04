@@ -1,6 +1,7 @@
 // Fitness for the 3D game: play headless, report the score.
 
 import { Tetris3D } from './engine3d.js';
+import { SOLVE_TARGET } from '../src/engine.js';
 import { choosePlacement3D } from './agent3d.js';
 
 export function playGame3D(weights, { seed = 1, maxPieces = 400 } = {}) {
@@ -50,12 +51,12 @@ export function evaluateGenome3D(weights, { seeds = [1], maxPieces = 400 } = {})
 
 /** The 3D counterpart of verifyGenome: every game must reach the cap. */
 export function verifyGenome3D(weights, opts = {}) {
-  const { games = 10, seedBase = 7_000_000, maxPieces = 400_000 } = opts;
+  const { games = 10, seedBase = 7_000_000, maxPieces = 400_000, target = SOLVE_TARGET } = opts;
   const runs = [];
   for (let i = 0; i < games; i++) {
     const run = playGame3D(weights, { seed: seedBase + i, maxPieces });
     runs.push(run);
-    if (!run.maxedOut) return { passed: false, played: runs.length, games, failedAt: i, runs };
+    if (run.score < target) return { passed: false, played: runs.length, games, failedAt: i, target, runs };
   }
-  return { passed: true, played: runs.length, games, failedAt: -1, runs };
+  return { passed: true, played: runs.length, games, failedAt: -1, target, runs };
 }

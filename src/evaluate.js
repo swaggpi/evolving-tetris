@@ -1,7 +1,7 @@
 // Fitness: play headless games and report how well a genome did. No rendering,
 // no gravity, no timers — a placement is applied the instant it is chosen.
 
-import { Tetris } from './engine.js';
+import { SOLVE_TARGET, Tetris } from './engine.js';
 import { choosePlacement } from './agent.js';
 
 /**
@@ -83,18 +83,18 @@ export function evaluateGenome(weights, opts = {}) {
  * early, so the expected cost of a verification that fails is a fraction of
  * one that succeeds.
  *
- * @param {{games?:number, seedBase?:number, maxPieces?:number}} opts
+ * @param {{games?:number, seedBase?:number, maxPieces?:number, target?:number}} opts
  */
 export function verifyGenome(weights, opts = {}) {
-  const { games = 10, seedBase = 7_000_000, maxPieces = 400_000 } = opts;
+  const { games = 10, seedBase = 7_000_000, maxPieces = 400_000, target = SOLVE_TARGET } = opts;
   const runs = [];
 
   for (let i = 0; i < games; i++) {
     const run = playGame(weights, { seed: seedBase + i, maxPieces });
     runs.push(run);
-    if (!run.maxedOut) {
-      return { passed: false, played: runs.length, games, failedAt: i, runs };
+    if (run.score < target) {
+      return { passed: false, played: runs.length, games, failedAt: i, target, runs };
     }
   }
-  return { passed: true, played: runs.length, games, failedAt: -1, runs };
+  return { passed: true, played: runs.length, games, failedAt: -1, target, runs };
 }

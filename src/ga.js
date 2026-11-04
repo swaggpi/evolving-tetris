@@ -20,6 +20,7 @@ export const DEFAULT_CONFIG = {
   verifyGames: 10,
   verifySeedBase: 7_000_000,
   verifyMaxPieces: 400_000,
+  solveTarget: 100_000_000,
   // Starting cap. It also sets a hard ceiling on fitness (~maxPieces * 4/10
   // lines); once good genomes reach it they all score alike and selection
   // pressure disappears. So it is not fixed: it grows on demand (see below),

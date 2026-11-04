@@ -12,11 +12,12 @@ import { CheckpointStore } from '../src/checkpoints.js';
 import { Spectator } from '../src/spectator.js';
 import { HumanGame } from '../src/human.js';
 import { GENOME_VERSION } from '../src/features.js';
-import { MAX_SCORE } from '../src/engine.js';
+import { SOLVE_TARGET } from '../src/engine.js';
 import { createWellPainter } from '../src3d/render3d.js';
 import { Tetris3D } from '../src3d/engine3d.js';
 import { createChooser3D } from '../src3d/agent3d.js';
 import { PIECES_3D, PIECE_BY_NAME } from '../src3d/pieces3d.js';
+import { GENOME_VERSION_3D } from '../src3d/features3d.js';
 
 const $ = (id) => document.getElementById(id);
 const WORKER_URL = new URL('../src/worker.js', import.meta.url);
@@ -386,12 +387,12 @@ function showRunState() {
   $('solved').hidden = !solved && !failed;
   if (solved) {
     $('solved').textContent =
-      `Solved in ${mode === '3d' ? '3D' : '2D'}. The champion reached ${num(MAX_SCORE)} in all `
+      `Solved in ${mode === '3d' ? '3D' : '2D'}. The champion passed ${num(SOLVE_TARGET)} in all `
       + `${verifying?.games ?? 10} unseen games. Training stopped.`;
   } else if (failed) {
     $('solved').textContent =
-      `Nearly: the champion maxed out while training but failed game ${verifying.done} of `
-      + `${verifying.games} on unseen seeds, so the run continues.`;
+      `Nearly: the champion passed ${num(SOLVE_TARGET)} while training but fell short on game `
+      + `${verifying.done} of ${verifying.games} on unseen seeds, so the run continues.`;
   }
 
   $('btn-pause').disabled = solved;
@@ -406,7 +407,8 @@ function showRunState() {
 function onVerify(state, t) {
   if (t !== active()) return;
   if (state.passed === null) {
-    $('progress-text').textContent = `Confirming the champion over ${state.games} unseen games…`;
+    $('progress-text').textContent =
+      `Confirming the champion: ${num(SOLVE_TARGET)} in each of ${state.games} unseen games…`;
   }
   showRunState();
 }
@@ -642,8 +644,9 @@ function fighterOptions() {
     const options = solid.archive.map((entry) => ({
       value: `g${entry.generation}`,
       label: `Generation ${entry.generation} · ${num(entry.score)}`,
-    }));
-    return options.length ? options.reverse() : [{ value: 'none', label: 'train a generation first' }];
+    })).reverse();
+    if (solid.pretrained) options.push({ value: 'shipped', label: 'The bot this page ships with' });
+    return options.length ? options : [{ value: 'none', label: 'train a generation first' }];
   }
   const options = [{ value: HUMAN, label: 'You' }];
   if (trainer?.best) options.push({ value: 'champion', label: `Champion · generation ${trainer.best.generation + 1}` });
@@ -669,7 +672,10 @@ function fillOpponents() {
 }
 
 function weightsFor(value) {
-  if (mode === '3d') return solid.archive.find((e) => `g${e.generation}` === value)?.weights;
+  if (mode === '3d') {
+    if (value === 'shipped') return solid.pretrained?.weights;
+    return solid.archive.find((e) => `g${e.generation}` === value)?.weights;
+  }
   if (value === 'champion') return trainer?.best?.weights;
   if (value === 'pretrained') return pretrained?.weights;
   return store.get(value)?.weights;
@@ -915,6 +921,7 @@ const solid = {
   champPainter: undefined,
   rowPainter: null,
   displaySeed: null,
+  pretrained: null,
   arenaPainter: undefined,
   arenaCameras: [],
   archive: [],
@@ -958,6 +965,11 @@ function initSolid() {
       onProgress,
       onVerify,
     });
+  }
+  if (solid.pretrained && solid.trainer.generation === 0) {
+    // One seeded genome, the rest random: the run continues from a strong
+    // starting point instead of rediscovering the basics every visit.
+    solid.trainer.ga.population[0] = Float64Array.from(solid.pretrained.weights);
   }
   if (!paused && !solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
 }
@@ -1065,10 +1077,9 @@ function renderSolid(dt) {
     solid.deadFor = 0;
   }
 
-  // Until the first generation has been scored there is no champion yet, so
-  // play an untrained genome rather than leaving the well sitting empty. It
-  // plays badly, which is the honest picture of generation one.
-  const showing = solid.best ?? solid.trainer?.ga.population[0] ?? null;
+  // Before this run has a champion, show the bot the page ships with, and
+  // failing that an untrained genome from the starting population.
+  const showing = solid.best ?? solid.pretrained?.weights ?? solid.trainer?.ga.population[0] ?? null;
 
   if (solid.champGame.over) {
     solid.deadFor += dt;
@@ -1098,9 +1109,9 @@ function renderSolid(dt) {
 
   const champSize = solidWellWidth();
   drawWell(solid.champPainter, solid.champGame, champSize, solid.champGame.over);
-  $('champ-origin').textContent = solid.best
-    ? ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`
-    : ' · untrained, generation 1';
+  if (solid.best) $('champ-origin').textContent = ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`;
+  else if (solid.pretrained) $('champ-origin').textContent = ' · the bot this page ships with';
+  else $('champ-origin').textContent = ' · untrained, generation 1';
 
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
@@ -1222,6 +1233,16 @@ try {
   }
 } catch {
   // No pretrained file: the page still works, it just starts from random weights.
+}
+
+try {
+  const response = await fetch(new URL('./pretrained3d.json', import.meta.url));
+  if (response.ok) {
+    const loaded = await response.json();
+    solid.pretrained = loaded.version === GENOME_VERSION_3D ? loaded : null;
+  }
+} catch {
+  // Same again: 3D simply starts from scratch without it.
 }
 
 const settings = loadSettings();

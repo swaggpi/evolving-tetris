@@ -15,15 +15,19 @@ export const Action = {
 };
 
 /**
- * The score counter stops here. A game that reaches it has nothing left to
- * prove, so it ends as a win and training stops.
- *
- * Note what this costs: a bot that maxed a 1,000,000 counter needed roughly
- * 1,200 pieces, so 100,000,000 needs on the order of 120,000 — far beyond the
- * piece cap a generation can afford. In practice games now end on the piece
- * cap, and maxing out is a genuine achievement rather than a routine one.
+ * The score counter stops here. It exists only so a game cannot run for ever;
+ * it is deliberately far above the bar a run has to clear, because once a
+ * population starts reaching the ceiling every strong genome scores exactly
+ * the same and there is nothing left to select between them.
  */
-export const MAX_SCORE = 100_000_000;
+export const MAX_SCORE = 500_000_000;
+
+/**
+ * What a single game must score to count as solved. Verification asks for
+ * this in every one of its games, and the headroom between here and the
+ * ceiling is what keeps fitness discriminating as genomes get good.
+ */
+export const SOLVE_TARGET = 100_000_000;
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 const TSPIN_SCORES = [400, 800, 1200, 1600];

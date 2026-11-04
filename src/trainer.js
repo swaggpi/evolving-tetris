@@ -168,7 +168,9 @@ export class Trainer {
     // short games on seeds the run has been selecting against, so a single
     // kind seed can make an ordinary genome look finished. Confirm it on
     // fresh seeds before calling the run over.
-    if (stats.maxedOut && !this.verifying) this._verify(stats);
+    // The screen is a champion that scored the target in training. Hitting
+    // the counter's ceiling is far rarer now and would make this never fire.
+    if (stats.bestScore >= this.ga.config.solveTarget && !this.verifying) this._verify(stats);
 
     if (this.onGeneration) this.onGeneration(stats, this);
     return stats;
@@ -201,7 +203,7 @@ export class Trainer {
    * cap — pass^k, not pass@k — and the check stops at the first failure.
    */
   async _verify(stats) {
-    const { verifyGames, verifySeedBase, verifyMaxPieces, game } = this.ga.config;
+    const { verifyGames, verifySeedBase, verifyMaxPieces, solveTarget, game } = this.ga.config;
     this.verifying = { done: 0, games: verifyGames, passed: null };
     if (this.onVerify) this.onVerify(this.verifying, this);
 
@@ -210,7 +212,7 @@ export class Trainer {
     try {
       const [out] = await this.evaluator.evaluate(
         [Array.from(stats.championWeights ?? this.best.weights)],
-        { game, verify: { games: verifyGames, seedBase: verifySeedBase, maxPieces: verifyMaxPieces } },
+        { game, verify: { games: verifyGames, seedBase: verifySeedBase, maxPieces: verifyMaxPieces, target: solveTarget } },
       );
       result = out;
     } catch (error) {

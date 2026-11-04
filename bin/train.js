@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Trainer } from '../src/trainer.js';
 import { createPool } from '../src/pool.js';
 import { FEATURE_NAMES, GENOME_VERSION } from '../src/features.js';
+import { FEATURE_NAMES_3D, GENOME_VERSION_3D } from '../src3d/features3d.js';
 import { evaluateGenome } from '../src/evaluate.js';
 import { evaluateGenome3D } from '../src3d/evaluate3d.js';
 import { BASELINE_WEIGHTS } from '../src/agent.js';
@@ -66,9 +67,13 @@ const started = Date.now();
 function writeChampion(trainer, holdout = null) {
   const best = trainer.best;
   if (!best) return;
+  // The two games have their own feature sets and their own versions; a file
+  // stamped with the wrong one is rejected by the page as incompatible.
+  const solid = config.game === '3d';
   writeFileSync(out, `${JSON.stringify({
-    version: GENOME_VERSION,
-    featureNames: FEATURE_NAMES,
+    version: solid ? GENOME_VERSION_3D : GENOME_VERSION,
+    game: config.game,
+    featureNames: solid ? FEATURE_NAMES_3D : FEATURE_NAMES,
     trainedAt: new Date().toISOString(),
     config,
     generations: trainer.generation,
@@ -88,7 +93,7 @@ const trainer = new Trainer({
     const secs = ((Date.now() - started) / 1000).toFixed(0);
     process.stdout.write(
       `gen ${String(stats.generation).padStart(3)}  best ${Math.round(stats.bestScore).toLocaleString().padStart(9)} pts` +
-      `  (${stats.bestLines.toFixed(0).padStart(5)} lines)  mean ${Math.round(stats.meanFitness).toLocaleString().padStart(9)}` +
+      `  (${stats.bestLines.toFixed(0).padStart(5)} lines)  avg ${Math.round(stats.meanScore).toLocaleString().padStart(11)} pts` +
       `${stats.maxedOut ? '  MAXED' : ''}` +
       `  cap ${String(stats.maxPieces).padStart(6)}${stats.saturated ? '*' : ' '}  ${secs}s\n`,
     );
@@ -107,7 +112,8 @@ evaluator.dispose();
 
 const best = trainer.best;
 console.log('\nchampion weights:');
-FEATURE_NAMES.forEach((n, i) => console.log(`  ${n.padEnd(18)} ${best.weights[i].toFixed(4)}`));
+const names = config.game === '3d' ? FEATURE_NAMES_3D : FEATURE_NAMES;
+names.forEach((n, i) => console.log(`  ${n.padEnd(18)} ${best.weights[i].toFixed(4)}`));
 
 // Hold-out check: unseen seeds, so the reported number is not the one the GA
 // was selected on.
