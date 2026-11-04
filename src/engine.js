@@ -14,8 +14,16 @@ export const Action = {
   HOLD: 'hold',
 };
 
-/** Classic Tetris tops out at a six-digit score; this is the modern echo. */
-export const MAX_SCORE = 1_000_000;
+/**
+ * The score counter stops here. A game that reaches it has nothing left to
+ * prove, so it ends as a win and training stops.
+ *
+ * Note what this costs: a bot that maxed a 1,000,000 counter needed roughly
+ * 1,200 pieces, so 100,000,000 needs on the order of 120,000 — far beyond the
+ * piece cap a generation can afford. In practice games now end on the piece
+ * cap, and maxing out is a genuine achievement rather than a routine one.
+ */
+export const MAX_SCORE = 100_000_000;
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 const TSPIN_SCORES = [400, 800, 1200, 1600];

@@ -1,12 +1,11 @@
 // UI wiring. Game logic lives in the src/ modules; this file only moves data
-// between the trainer, the canvases and three views.
+// between the trainer, the canvases and the two views.
 //
 // The page is meant to be watched, not operated: it starts evolving on load
 // and exposes two buttons. Everything that used to be a form field is a
 // constant here, chosen so a generation lands in a second or two at the start.
 
 import { createPainter } from '../src/boardpainter.js';
-import { drawPiece } from '../src/renderer.js';
 import { drawRibbon } from '../src/ribbon.js';
 import { Trainer, workerPoolEvaluator } from '../src/trainer.js';
 import { CheckpointStore } from '../src/checkpoints.js';
@@ -28,7 +27,7 @@ const ON_SCREEN = 12;
 const FIELD_COLUMNS = 6;
 // Cell sizes in CSS pixels. Canvases are sized from these, never the other way
 // round, so a board can never be drawn larger than the canvas holding it.
-const CELL = { champion: 24, field: 7, arena: 22, play: 28 };
+const CELL = { champion: 24, field: 7, arena: 22 };
 const LEADER = '#e8c07d';
 const EDGE = '#232330';
 
@@ -64,9 +63,14 @@ let view = 'watch';
 
 // ------------------------------------------------------------------- views
 
+const VIEWS = ['watch', 'fight'];
+
 function show(next) {
   view = next;
-  for (const name of ['watch', 'play', 'fight']) $(`view-${name}`).hidden = name !== next;
+  for (const name of VIEWS) {
+    $(`view-${name}`).hidden = name !== next;
+    $(`tab-${name}`).setAttribute('aria-selected', String(name === next));
+  }
   if (next === 'fight') fillOpponents();
 }
 for (const button of document.querySelectorAll('[data-view]')) {
@@ -98,6 +102,18 @@ function buildTrainer({ resume = true, seed = null } = {}) {
 
 function onGeneration(stats, t) {
   $('r-gen').textContent = t.generation + 1;
+
+  // Maxing out ends the run: nothing can score higher, so there is nothing
+  // left to select for.
+  if (t.solved) {
+    $('solved').hidden = false;
+    $('solved').textContent =
+      `Solved. A player in generation ${t.generation + 1} maxed out the counter at ${num(MAX_SCORE)}. Training stopped.`;
+    $('btn-pause').textContent = 'Resume';
+    $('btn-pause').disabled = true;
+    $('progress-text').textContent = 'Training finished';
+    $('progress-fill').style.width = '100%';
+  }
   $('r-best').textContent = t.best ? num(t.best.score) : '—';
   if (t.best) store.record({ ...t.best, label: `generation ${t.best.generation + 1}` });
   paintRibbon(t);
@@ -198,10 +214,7 @@ function renderWatch(dt) {
 
   if (champion) {
     champion.advance(dt);
-    const state = champion.state();
-    paint('champ-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.champion), state }]);
-    $('champ-score').textContent = num(state.score);
-    $('champ-maxed').hidden = !state.maxedOut;
+    paint('champ-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.champion), state: champion.state() }]);
     if (champion.done) championId = null;
   }
 }
@@ -240,6 +253,8 @@ $('btn-restart').addEventListener('click', async () => {
   $('progress-fill').style.width = '0%';
   $('progress-text').textContent = 'Scoring generation 1';
   $('progress-best').textContent = '';
+  $('solved').hidden = true;
+  $('btn-pause').disabled = false;
   $('btn-pause').textContent = 'Pause';
   button.textContent = 'Start over';
   button.disabled = false;
@@ -346,15 +361,12 @@ function renderFight(dt) {
   }
 }
 
-// ----------------------------------------------------------------- you play
+// --------------------------------------------------------- keyboard routing
 
-const human = new HumanGame();
-$('play-again').addEventListener('click', () => human.restart());
-
+/** Whichever arena sides the viewer is playing themselves. */
 const humanSides = () => {
-  if (view === 'play') return [human];
   if (view !== 'fight' || !fight) return [];
-  return ['left', 'right'].filter((s) => fight[s].kind === HUMAN).map((s) => fight[s].runner);
+  return ['left', 'right'].filter((side) => fight[side].kind === HUMAN).map((side) => fight[side].runner);
 };
 
 window.addEventListener('keydown', (event) => {
@@ -365,22 +377,6 @@ window.addEventListener('keyup', (event) => {
   for (const target of humanSides()) target.keyUp(event);
 });
 
-function renderPlay(dt) {
-  human.tick(dt);
-  const state = human.state();
-  paint('play-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.play), state }]);
-  $('play-lines').textContent = state.lines;
-  $('play-score').textContent = num(state.score);
-
-  const hold = $('play-hold').getContext('2d');
-  hold.clearRect(0, 0, 104, 60);
-  drawPiece(hold, state.hold, { x: 0, y: 0, w: 104, h: 60 }, 13);
-
-  const next = $('play-next').getContext('2d');
-  next.clearRect(0, 0, 104, 200);
-  state.queue.slice(0, 4).forEach((name, i) => drawPiece(next, name, { x: 0, y: i * 50, w: 104, h: 46 }, 12));
-}
-
 // --------------------------------------------------------------- main loop
 
 let lastFrame = performance.now();
@@ -389,8 +385,7 @@ function frame(now) {
   const dt = Math.min(now - lastFrame, 50);
   lastFrame = now;
   if (view === 'watch') renderWatch(dt);
-  else if (view === 'fight') renderFight(dt);
-  else renderPlay(dt);
+  else renderFight(dt);
   requestAnimationFrame(frame);
 }
 

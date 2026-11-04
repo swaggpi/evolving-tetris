@@ -11,6 +11,10 @@
 
 <header class="masthead">
   <h1>Tetris, evolving</h1>
+  <nav class="switch" role="tablist" aria-label="View">
+    <button role="tab" id="tab-watch" aria-selected="true" data-view="watch">Training</button>
+    <button role="tab" id="tab-fight" aria-selected="false" data-view="fight">Arena</button>
+  </nav>
   <a class="back" href="/">lassemaile.de</a>
 </header>
 
@@ -24,6 +28,8 @@
       <span class="readout-line"><b id="r-alive">—</b> <i>of</i> <b id="r-pop">—</b> <i>still playing</i></span>
     </p>
 
+    <p class="solved" id="solved" hidden></p>
+
     <div class="progress" id="progress">
       <div class="progress-track"><span class="progress-fill" id="progress-fill"></span></div>
       <p class="progress-label">
@@ -35,10 +41,7 @@
     <div class="stage">
       <figure class="champ">
         <canvas id="champ-board"></canvas>
-        <figcaption>
-          Best player so far<span id="champ-origin"></span>
-          <span class="champ-score"><b id="champ-score">0</b> this game<em id="champ-maxed" hidden>maxed out</em></span>
-        </figcaption>
+        <figcaption>Best player so far<span id="champ-origin"></span></figcaption>
       </figure>
 
       <div class="stage-right">
@@ -57,34 +60,6 @@
     <div class="controls">
       <button class="btn" id="btn-pause">Pause</button>
       <button class="btn quiet" id="btn-restart">Start over</button>
-      <span class="controls-sep"></span>
-      <button class="btn quiet" data-view="play">Play it yourself</button>
-      <button class="btn quiet" data-view="fight">Open the arena</button>
-    </div>
-  </section>
-
-  <!-- =============================================================== PLAY -->
-  <section class="view" id="view-play" hidden>
-    <div class="play-stage">
-      <canvas id="play-board"></canvas>
-      <div class="play-side">
-        <p class="readout vertical">
-          <span class="readout-line"><b id="play-lines">0</b> <i>lines</i></span>
-          <span class="readout-line"><b id="play-score">0</b> <i>points</i></span>
-        </p>
-        <div class="minis">
-          <figure><canvas id="play-hold" width="104" height="60"></canvas><figcaption>Hold</figcaption></figure>
-          <figure><canvas id="play-next" width="104" height="200"></canvas><figcaption>Next</figcaption></figure>
-        </div>
-        <p class="keyhelp">
-          <kbd>&larr;</kbd><kbd>&rarr;</kbd> move · <kbd>&darr;</kbd> drop slowly<br>
-          <kbd>space</kbd> drop · <kbd>&uarr;</kbd> rotate · <kbd>C</kbd> hold
-        </p>
-        <div class="controls">
-          <button class="btn" id="play-again">New game</button>
-          <button class="btn quiet" data-view="watch">Back to evolution</button>
-        </div>
-      </div>
     </div>
   </section>
 
@@ -101,14 +76,13 @@
         <select id="fo-right"></select>
       </label>
       <button class="btn" id="fo-start">Start match</button>
-      <button class="btn quiet" data-view="watch">Back to evolution</button>
     </div>
 
     <div class="arena">
       <canvas id="arena-board"></canvas>
       <div class="arena-scores">
-        <p class="score" id="score-left"><b>0</b> <i>lines</i><span id="name-left">Left</span></p>
-        <p class="score" id="score-right"><b>0</b> <i>lines</i><span id="name-right">Right</span></p>
+        <p class="score" id="score-left"><b>0</b> <i>points</i><span id="name-left">Left</span></p>
+        <p class="score" id="score-right"><b>0</b> <i>points</i><span id="name-right">Right</span></p>
       </div>
     </div>
     <p class="verdict" id="fo-verdict"></p>
@@ -135,8 +109,8 @@
         <b>800 for a tetris</b>, doubled again by combos and back-to-backs, all multiplied
         by the level. So selecting on score and not on lines pushes the bot towards
         patience &mdash; digging a well and waiting for an I piece beats clearing singles.
-        The counter stops at <b>1,000,000</b>, the way an arcade machine tops out, and a
-        bot that gets there has won outright.
+        The counter stops at <b>100,000,000</b>. Nothing can score past it, so a bot that
+        reaches it has won outright and training stops there.
       </p>
       <p>
         Early rounds are a massacre &mdash; most players flood their board within a few dozen

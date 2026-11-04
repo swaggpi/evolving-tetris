@@ -92,6 +92,8 @@ export class Trainer {
     this.onProgress = onProgress;
     /** How far through the current generation the evaluators are. */
     this.progress = { done: 0, total: 0, bestScore: 0 };
+    /** Set when a genome has maxed out the score counter. */
+    this.solved = false;
     this.running = false;
     this._loop = null;
   }
@@ -127,6 +129,14 @@ export class Trainer {
     );
     const stats = this.ga.submit(results);
     this.save();
+
+    // A maxed-out counter is the end of the run: no genome can score higher,
+    // so further generations would select on noise.
+    if (stats.maxedOut) {
+      this.solved = true;
+      this.running = false;
+    }
+
     if (this.onGeneration) this.onGeneration(stats, this);
     return stats;
   }

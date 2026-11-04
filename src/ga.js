@@ -20,7 +20,10 @@ export const DEFAULT_CONFIG = {
   // pressure disappears. So it is not fixed: it grows on demand (see below),
   // which keeps early generations cheap and later ones discriminating.
   maxPieces: 300,
-  maxPiecesLimit: 25000, // refuse to grow past this, however good the bot gets
+  // High enough that the score counter, not the piece budget, is what finally
+  // stops a strong bot. The cap only climbs when the champion earns it, so a
+  // weak run never pays for this headroom.
+  maxPiecesLimit: 200_000,
   capGrowth: 2,          // multiplier applied when the cap starts binding
   capTrigger: 0.5,       // share of a champion's games that must reach the cap
   lookahead: 0,

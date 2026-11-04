@@ -106,7 +106,7 @@ figcaption {
 #champ-origin::before { content: " · "; }
 
 canvas { display: block; }
-#champ-board, #arena-board, #play-board {
+#champ-board, #arena-board {
   /* content-box so the 1px border sits outside the width the painter sets;
      with the global border-box the border would eat into the drawing area and
      clip the right and bottom edges of the board. */
@@ -174,10 +174,6 @@ select {
   font: 500 12px/1 var(--mono);
 }
 
-/* ------------------------------------------------------------ play view */
-.play-stage { display: flex; flex-wrap: wrap; gap: clamp(22px, 4vw, 48px); margin-top: clamp(28px, 4vw, 48px); }
-.play-side { display: flex; flex-direction: column; gap: 26px; }
-.minis { display: flex; gap: 18px; }
 .keyhelp { margin: 0; font: 400 12px/2 var(--mono); color: var(--faint); }
 kbd {
   background: var(--raised);
@@ -299,3 +295,36 @@ kbd {
   text-transform: uppercase;
 }
 @media (prefers-reduced-motion: reduce) { .progress-fill { transition: none; } }
+
+.solved {
+  margin: -6px 0 18px;
+  padding: 11px 16px;
+  border: 1px solid var(--amber);
+  border-radius: 10px;
+  background: rgba(232, 192, 125, 0.08);
+  color: var(--amber);
+  font: 500 14px/1.5 var(--sans);
+  max-width: 70ch;
+}
+
+/* --------------------------------------------------------- the view toggle */
+.switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-sunk, var(--raised));
+  margin-right: auto;
+}
+.switch button {
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 18px;
+  color: var(--faint);
+  font: 500 13px/1 var(--sans);
+  cursor: pointer;
+}
+.switch button:hover { color: var(--text); }
+.switch button[aria-selected="true"] { background: var(--raised); color: var(--lav); border: 1px solid var(--line); padding: 6px 17px; }
