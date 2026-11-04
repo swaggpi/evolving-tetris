@@ -364,6 +364,18 @@ function runSeed(which) {
   return fresh;
 }
 
+/**
+ * The sequence the games on screen play.
+ *
+ * Derived from the run's own seed rather than drawn afresh, so the boards
+ * are reproducible with the run, differ between browsers along with it, and
+ * every board on screen faces the same pieces — which is the whole point of
+ * showing several side by side. Deliberately not the generation's own seed:
+ * boards restart at their own pace, so reading that at restart would hand
+ * each of them a different sequence and the comparison would mean nothing.
+ */
+const displaySeed = (which) => (runSeed(which) ^ 0x5f3a7c1d) >>> 0;
+
 const newRunSeed = (which) => {
   const fresh = (Math.random() * 2 ** 31) >>> 0;
   saveSettings({ [`seed-${which}`]: fresh });
@@ -539,7 +551,7 @@ function newTile(index) {
   const population = trainer.ga.population;
   return {
     spectator: new Spectator(population[index % population.length], {
-      seed: trainer.seeds()[0],
+      seed: displaySeed('2d'),
       movesPerSecond: 34,
       maxPieces: trainer.config.maxPieces,
     }),
@@ -562,7 +574,8 @@ function syncField(dt) {
   // obvious alternative and a worse one — a generation is scored in about a
   // second, so no game on screen ever reached its end.
   $('field-caption').textContent =
-    `${ON_SCREEN} players from the live population of ${trainer.config.populationSize}, each playing until it tops out`;
+    `${ON_SCREEN} players from the live population of ${trainer.config.populationSize}, `
+    + 'all on the same pieces, each playing until it tops out';
 }
 
 function syncChampion() {
@@ -662,7 +675,6 @@ $('btn-restart').addEventListener('click', () => {
     solid.best = null;
     solid.champGame = null;
     solid.wells = [];
-    solid.displaySeed = null;
     solid.archive = [];
     initSolid();
   } else {
@@ -981,7 +993,6 @@ const solid = {
   trainer: null,
   champPainter: undefined,
   rowPainter: null,
-  displaySeed: null,
   pretrained: null,
   arenaPainter: undefined,
   arenaCameras: [],
@@ -1082,7 +1093,7 @@ function attachControls(canvas, cameraFor) {
 function newWell(index) {
   const population = solid.trainer.ga.population;
   return {
-    game: new Tetris3D({ seed: solid.displaySeed }),
+    game: new Tetris3D({ seed: displaySeed('3d') }),
     weights: population[index % population.length],
     generation: solid.trainer.generation + 1,
     deadFor: 0,
@@ -1162,7 +1173,6 @@ function renderSolid(dt) {
 
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
-    solid.displaySeed ??= (Math.random() * 2 ** 31) >>> 0;
     solid.wells = Array.from({ length: SOLID_ON_SCREEN }, (_, i) => newWell(i));
     // Start them at different angles so three wells do not read as one
     // picture repeated three times.
