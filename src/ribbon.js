@@ -21,10 +21,30 @@ export function sizeToDisplay(canvas) {
 }
 
 /**
- * @param {number[]} values best lines per completed generation
- * @param {boolean} pending whether another generation is currently being scored
+ * Where the bars sit. Shared by drawing and by hit-testing, so a pointer
+ * lands on the bar it looks like it is over.
  */
-export function drawRibbon(canvas, values, pending = false) {
+export function ribbonLayout(canvas, count) {
+  const width = canvas.clientWidth || canvas.width;
+  const pitch = Math.min(26, width / Math.max(count, 1));
+  return { pitch, barW: Math.max(2, Math.min(14, pitch - 5)) };
+}
+
+/** Which generation is under this x, in CSS pixels, or -1 for none. */
+export function generationAt(canvas, values, pending, offsetX) {
+  const slots = values.length + (pending ? 1 : 0);
+  const { pitch } = ribbonLayout(canvas, slots);
+  if (pitch <= 0) return -1;
+  const index = Math.floor(offsetX / pitch);
+  return index >= 0 && index < values.length ? index : -1;
+}
+
+/**
+ * @param {number[]} values best score per completed generation
+ * @param {boolean} pending whether another generation is currently being scored
+ * @param {number} hover generation to call out, or -1
+ */
+export function drawRibbon(canvas, values, pending = false, hover = -1) {
   const dpr = sizeToDisplay(canvas);
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -52,12 +72,12 @@ export function drawRibbon(canvas, values, pending = false) {
   const max = Math.max(...values, 1);
   const best = values.indexOf(max);
   // Bars thin out as the run gets long, but never below a readable hairline.
-  const pitch = Math.min(26, w / Math.max(slots, 1));
-  const barW = Math.max(2, Math.min(14, pitch - 5));
+  const { pitch, barW } = ribbonLayout(canvas, slots);
 
   values.forEach((v, i) => {
     const barH = Math.max(2, (v / max) * (baseline - 10));
     ctx.fillStyle = i === best ? BEST : (i === values.length - 1 ? LIVE : DIM);
+    if (i === hover) ctx.fillStyle = '#ece9f5';
     ctx.fillRect(i * pitch, baseline - barH, barW, barH);
   });
 
@@ -69,6 +89,31 @@ export function drawRibbon(canvas, values, pending = false) {
     ctx.setLineDash([2, 3]);
     ctx.strokeRect(x + 0.5, baseline - 14.5, barW - 1, 14);
     ctx.setLineDash([]);
+  }
+
+  // The hovered generation's figure, placed so it never runs off either end.
+  if (hover >= 0 && hover < values.length) {
+    const text = `gen ${hover + 1} · ${Math.round(values[hover]).toLocaleString()}`;
+    ctx.font = FONT;
+    const textW = ctx.measureText(text).width;
+    const boxW = textW + 14;
+    const left = Math.max(0, Math.min(w - boxW, hover * pitch + barW / 2 - boxW / 2));
+    const barH = Math.max(2, (values[hover] / max) * (baseline - 10));
+    const top = Math.max(0, baseline - barH - 22);
+
+    ctx.fillStyle = 'rgba(16,16,22,0.95)';
+    ctx.strokeStyle = '#2b2b3a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.rect(left + 0.5, top + 0.5, boxW - 1, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ece9f5';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, left + 7, top + 10);
+    ctx.textAlign = 'left';
   }
 
   ctx.fillStyle = LABEL;

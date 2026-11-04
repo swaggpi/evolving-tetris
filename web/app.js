@@ -6,7 +6,7 @@
 // constant here, chosen so a generation lands in a second or two at the start.
 
 import { createPainter } from '../src/boardpainter.js';
-import { drawRibbon } from '../src/ribbon.js';
+import { drawRibbon, generationAt } from '../src/ribbon.js';
 import { Trainer, workerPoolEvaluator } from '../src/trainer.js';
 import { CheckpointStore } from '../src/checkpoints.js';
 import { Spectator } from '../src/spectator.js';
@@ -300,10 +300,6 @@ let trainer = null;
 let field = [];
 let champion = null;
 let championId = null;
-// Set by "Start over": from then on the page must show this run's own player,
-// never the bot it shipped with, or starting from zero looks like nothing
-// happened while the pretrained champion plays on in the big board.
-let fromScratch = false;
 
 const num = (v) => Math.round(v).toLocaleString();
 
@@ -474,10 +470,35 @@ function onProgress(progress, t) {
   $('progress-best').textContent = progress.bestScore ? `best this round ${num(progress.bestScore)}` : '';
 }
 
+/** Generation the pointer is over in the ribbon, or -1. */
+let ribbonHover = -1;
+
+const ribbonValues = (t) => t.ga.history.map((h) => h.bestScore ?? h.bestLines);
+
 function paintRibbon(t) {
   if (!t) return;
-  drawRibbon($('ribbon'), t.ga.history.map((s) => s.bestScore ?? s.bestLines), t.running);
+  drawRibbon($('ribbon'), ribbonValues(t), t.running, ribbonHover);
 }
+
+// Hovering a bar names its generation and score. The ribbon redraws on the
+// move rather than keeping a separate tooltip element: it is one small
+// canvas, and a second element would have to track its position anyway.
+$('ribbon').addEventListener('pointermove', (event) => {
+  const t = active();
+  if (!t) return;
+  const next = generationAt($('ribbon'), ribbonValues(t), t.running, event.offsetX);
+  if (next === ribbonHover) return;
+  ribbonHover = next;
+  $('ribbon').style.cursor = next >= 0 ? 'pointer' : '';
+  paintRibbon(t);
+});
+
+$('ribbon').addEventListener('pointerleave', () => {
+  if (ribbonHover === -1) return;
+  ribbonHover = -1;
+  $('ribbon').style.cursor = '';
+  paintRibbon(active());
+});
 
 const DEAD_DWELL_MS = 1800;
 
@@ -528,12 +549,10 @@ function syncChampion() {
       id: `g${trainer.best.generation}`,
       label: `from generation ${trainer.best.generation + 1}`,
     };
-  } else if (fromScratch && trainer) {
-    // Nothing has been selected yet: show an untrained genome, which plays
-    // exactly as badly as it should.
+  } else if (trainer) {
+    // Nothing selected yet: an untrained genome, which plays exactly as
+    // badly as it should. The reference bot belongs to the arena, not here.
     source = { weights: trainer.ga.population[0], id: 'untrained', label: 'untrained, generation 1' };
-  } else if (pretrained) {
-    source = { weights: pretrained.weights, id: 'pre', label: 'trained earlier' };
   }
   if (!source) return;
   if (championId === source.id && champion && !champion.done) return;
@@ -628,8 +647,7 @@ $('btn-restart').addEventListener('click', () => {
     field = [];
     championId = null;
     champion = null;
-    fromScratch = true;
-    trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
+      trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
     trainer.start();
   }
 
@@ -696,12 +714,12 @@ function fighterOptions() {
       value: `g${entry.generation}`,
       label: `Generation ${entry.generation} · ${num(entry.score)}`,
     })).reverse();
-    if (solid.pretrained) options.push({ value: 'shipped', label: 'The bot this page ships with' });
+    if (solid.pretrained) options.push({ value: 'shipped', label: 'Reference bot' });
     return options.length ? options : [{ value: 'none', label: 'train a generation first' }];
   }
   const options = [{ value: HUMAN, label: 'You' }];
   if (trainer?.best) options.push({ value: 'champion', label: `Champion · generation ${trainer.best.generation + 1}` });
-  if (pretrained) options.push({ value: 'pretrained', label: 'The bot this page shipped with' });
+  if (pretrained) options.push({ value: 'pretrained', label: 'Reference bot' });
   for (const entry of store.list()) options.push({ value: entry.id, label: entry.label.replace(/^g/, 'G') });
   return options;
 }
@@ -985,11 +1003,6 @@ function initSolid() {
     };
     solid.trainer = Trainer.load(options) ?? new Trainer(options);
   }
-  if (solid.pretrained && solid.trainer.generation === 0) {
-    // One seeded genome, the rest random: the run continues from a strong
-    // starting point instead of rediscovering the basics every visit.
-    solid.trainer.ga.population[0] = Float64Array.from(solid.pretrained.weights);
-  }
   if (paused || solid.trainer.solved) return;
   if (solid.trainer.suspended) solid.trainer.resume(workerPoolEvaluator(WORKER_URL, workersFor()));
   else if (!solid.trainer.running) solid.trainer.start();
@@ -1084,9 +1097,11 @@ function renderSolid(dt) {
     solid.deadFor = 0;
   }
 
-  // Before this run has a champion, show the bot the page ships with, and
-  // failing that an untrained genome from the starting population.
-  const showing = solid.best ?? solid.pretrained?.weights ?? solid.trainer?.ga.population[0] ?? null;
+  // This run's own champion, or an untrained genome until it has one. The
+  // reference bot is deliberately not shown here: training is about what
+  // this run has produced, and a shipped player sitting in the champion slot
+  // made an untrained run look as though it had already got somewhere.
+  const showing = solid.best ?? solid.trainer?.ga.population[0] ?? null;
 
   if (solid.champGame.over) {
     solid.deadFor += dt;
@@ -1116,9 +1131,9 @@ function renderSolid(dt) {
 
   const champSize = solidWellWidth();
   drawWell(solid.champPainter, solid.champGame, champSize, solid.champGame.over);
-  if (solid.best) $('champ-origin').textContent = ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`;
-  else if (solid.pretrained) $('champ-origin').textContent = ' · the bot this page ships with';
-  else $('champ-origin').textContent = ' · untrained, generation 1';
+  $('champ-origin').textContent = solid.best
+    ? ` · generation ${(solid.trainer?.best?.generation ?? 0) + 1}`
+    : ' · untrained, generation 1';
 
   // Three of the current population beside it.
   if (solid.wells.length !== SOLID_ON_SCREEN && solid.trainer) {
