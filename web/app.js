@@ -80,12 +80,19 @@ let field = [];
 let fieldGeneration = -1;
 let champion = null;
 let championId = null;
+// Set by "Start over": from then on the page must show this run's own player,
+// never the bot it shipped with, or starting from zero looks like nothing
+// happened while the pretrained champion plays on in the big board.
+let fromScratch = false;
 
 const num = (v) => Math.round(v).toLocaleString();
 
-function buildTrainer({ resume = true } = {}) {
+function buildTrainer({ resume = true, seed = null } = {}) {
   const evaluator = workerPoolEvaluator(WORKER_URL);
-  const options = { config: CONFIG, evaluator, onGeneration, onProgress };
+  // Everything is seeded, so without a fresh seed every "Start over" would
+  // replay the identical run, piece for piece.
+  const config = seed === null ? CONFIG : { ...CONFIG, seed };
+  const options = { config, evaluator, onGeneration, onProgress };
   return (resume && Trainer.load(options)) || new Trainer(options);
 }
 
@@ -129,9 +136,20 @@ function syncField() {
 }
 
 function syncChampion() {
-  const source = trainer?.best
-    ? { weights: trainer.best.weights, id: `g${trainer.best.generation}`, label: `from generation ${trainer.best.generation + 1}` }
-    : (pretrained && { weights: pretrained.weights, id: 'pre', label: 'trained earlier' });
+  let source = null;
+  if (trainer?.best) {
+    source = {
+      weights: trainer.best.weights,
+      id: `g${trainer.best.generation}`,
+      label: `from generation ${trainer.best.generation + 1}`,
+    };
+  } else if (fromScratch && trainer) {
+    // Nothing has been selected yet: show an untrained genome, which plays
+    // exactly as badly as it should.
+    source = { weights: trainer.ga.population[0], id: 'untrained', label: 'untrained, generation 1' };
+  } else if (pretrained) {
+    source = { weights: pretrained.weights, id: 'pre', label: 'trained earlier' };
+  }
   if (!source) return;
   if (championId === source.id && champion && !champion.done) return;
   championId = source.id;
@@ -201,6 +219,10 @@ $('btn-pause').addEventListener('click', async () => {
 });
 
 $('btn-restart').addEventListener('click', async () => {
+  const button = $('btn-restart');
+  button.disabled = true;
+  // Stopping waits for the generation already in flight, which takes a moment.
+  button.textContent = 'Starting over…';
   if (trainer) {
     await trainer.stop();
     trainer.evaluator.dispose();
@@ -211,12 +233,16 @@ $('btn-restart').addEventListener('click', async () => {
   fieldGeneration = -1;
   championId = null;
   champion = null;
-  trainer = buildTrainer({ resume: false });
+  fromScratch = true;
+  trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
   $('r-gen').textContent = '1';
   $('r-best').textContent = '—';
   $('progress-fill').style.width = '0%';
+  $('progress-text').textContent = 'Scoring generation 1';
   $('progress-best').textContent = '';
   $('btn-pause').textContent = 'Pause';
+  button.textContent = 'Start over';
+  button.disabled = false;
   paintRibbon(trainer);
   trainer.start();
 });
