@@ -85,8 +85,9 @@ const trainer = new Trainer({
   onGeneration(stats, t) {
     const secs = ((Date.now() - started) / 1000).toFixed(0);
     process.stdout.write(
-      `gen ${String(stats.generation).padStart(3)}  best ${stats.bestLines.toFixed(1).padStart(8)} lines` +
-      `  mean ${stats.meanFitness.toFixed(1).padStart(8)}  median ${stats.medianLines.toFixed(1).padStart(7)}` +
+      `gen ${String(stats.generation).padStart(3)}  best ${Math.round(stats.bestScore).toLocaleString().padStart(9)} pts` +
+      `  (${stats.bestLines.toFixed(0).padStart(5)} lines)  mean ${Math.round(stats.meanFitness).toLocaleString().padStart(9)}` +
+      `${stats.maxedOut ? '  MAXED' : ''}` +
       `  cap ${String(stats.maxPieces).padStart(6)}${stats.saturated ? '*' : ' '}  ${secs}s\n`,
     );
     writeChampion(t);
@@ -117,13 +118,15 @@ const baseline = evaluateGenome(BASELINE_WEIGHTS, {
   maxPieces: Number(args.holdoutPieces ?? 2000),
 });
 console.log(`\nheld-out (5 unseen seeds, ${args.holdoutPieces ?? 2000} pieces):`);
-console.log(`  evolved   ${holdout.lines.toFixed(1)} lines, survived ${(holdout.survivalRate * 100).toFixed(0)}%`);
-console.log(`  baseline  ${baseline.lines.toFixed(1)} lines, survived ${(baseline.survivalRate * 100).toFixed(0)}%`);
+console.log(`  evolved   ${Math.round(holdout.score).toLocaleString()} pts, ${holdout.lines.toFixed(0)} lines, maxed out ${(holdout.maxedOutRate * 100).toFixed(0)}%`);
+console.log(`  baseline  ${Math.round(baseline.score).toLocaleString()} pts, ${baseline.lines.toFixed(0)} lines`);
 
 writeChampion(trainer, {
   seeds: 5,
   maxPieces: Number(args.holdoutPieces ?? 2000),
+  score: holdout.score,
   lines: holdout.lines,
   survivalRate: holdout.survivalRate,
+  maxedOutRate: holdout.maxedOutRate,
 });
 console.log(`\nwrote ${out}`);

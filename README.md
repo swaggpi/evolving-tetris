@@ -104,12 +104,15 @@ tiebreak. Games stop at `maxPieces`, which also caps fitness at
 `maxPieces * 0.4` lines.
 
 That cap is the subtle trap in this problem. A competent genome stops dying
-almost immediately, and once the champion reaches the ceiling every strong
-genome scores the same number — selection pressure collapses and the run looks
-converged when it has only run out of measuring tape.
+almost immediately, and its games then end because the budget ran out rather
+than because it played badly — so a better genome cannot show it, selection
+pressure collapses, and the run looks converged when it has only run out of
+measuring tape.
 
-So the cap is not fixed. It starts low (300 pieces) and doubles whenever the
-champion reaches `capTrigger` of its ceiling, up to `maxPiecesLimit`. Weak early
+So the cap is not fixed. It starts low (300 pieces) and doubles whenever most
+of the champion's games survive to the cap, up to `maxPiecesLimit`. A champion
+that has maxed out the score counter is the exception: there is nothing above
+it, so longer games would buy nothing and the cap stays put. Weak early
 generations stay cheap to evaluate; strong later ones get the room they need to
 be told apart. The generation log marks a growth step with `*`, and the UI says
 when it happens.
@@ -119,32 +122,23 @@ re-runs it on five unseen seeds and prints it beside the baseline.
 
 ## Results
 
-`web/pretrained.json`, 11 generations of 100 genomes, about 15 minutes on 15
+The objective is **score**, not lines: guideline values, combos, back-to-backs
+and T-spins, multiplied by level. That pushes the bot towards patience — a
+tetris is worth eight singles, so digging a well and waiting for an I piece
+beats clearing rows as they come. The counter stops at 1,000,000, the way an
+arcade machine tops out, and a game that reaches it is a win.
+
+`web/pretrained.json`, 14 generations of 64 genomes, about 1 minute on 15
 cores. Scored on five seeds it never trained on, 20,000 pieces each:
 
-| | lines | survived all 20,000 pieces |
-| --- | --- | --- |
-| evolved champion | **5952** | 40% |
-| reference weights | 289 | 0% |
+| | score | lines | games maxed out |
+| --- | --- | --- | --- |
+| evolved champion | **888,924** | 356 | 60% |
+| reference weights | 642,439 | 288 | 0% |
 
-The run shows the cap doing its job. Generations 0-5 are the champion
-outgrowing the cap as fast as it can double (113 → 237 → 478 → 957 → 1913 →
-3832 lines, cap 300 → 19,200). From generation 6 the cap stops being the
-binding constraint and the numbers reflect real differences between genomes
-(5952 → 6824 → 7044 → 9351 → 9998).
-
-Two caveats worth keeping in view:
-
-- The reference weights underperform the reputation of Dellacherie's published
-  controller, so some of the feature definitions here must still differ from
-  his. Treat that row as a floor to clear, not as a strong opponent.
-- Training fitness (9998 lines) is well above hold-out performance (5952).
-  That gap is the piece cap plus selection on three fixed seeds per
-  generation; the hold-out number is the honest one.
-- This champion was selected before the rule fixes in the engine audit, and
-  scored 6386 under the old rules. It lost ~7% when a piece resting above the
-  field became a top out instead of silently dropping its overhanging blocks.
-  Retraining against the corrected rules would likely recover some of it.
+The champion maxes out the counter in training and in three of five unseen
+games. Note how few lines that takes: selecting on score produces a different
+player from selecting on lines, which is the point.
 
 ## Face-off
 

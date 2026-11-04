@@ -14,6 +14,9 @@ export const Action = {
   HOLD: 'hold',
 };
 
+/** Classic Tetris tops out at a six-digit score; this is the modern echo. */
+export const MAX_SCORE = 1_000_000;
+
 const LINE_SCORES = [0, 100, 300, 500, 800];
 const TSPIN_SCORES = [400, 800, 1200, 1600];
 // Indexed by lines cleared, like TSPIN_SCORES: 0 lines, single, double.
@@ -81,6 +84,7 @@ export class Tetris {
       previewCount = 5,
       lockDelayMs = 500,
       maxLockResets = 15,
+      maxScore = MAX_SCORE,
     } = options;
 
     this.width = width;
@@ -88,6 +92,9 @@ export class Tetris {
     this.previewCount = previewCount;
     this.lockDelayMs = lockDelayMs;
     this.maxLockResets = maxLockResets;
+    this.maxScore = maxScore;
+    /** True when the score counter has been maxed out: a win, not a loss. */
+    this.maxedOut = false;
     this.seed = seed >>> 0;
 
     this.rng = mulberry32(this.seed);
@@ -336,6 +343,16 @@ export class Tetris {
     this.lastClear = { lines: rows.length, rows, spin, lockOut: false, score: gained };
     this.holdUsed = false;
     this.active = null;
+
+    // Maxing out ends the game the way it ends on a real machine: the counter
+    // stops and there is nothing left to play for.
+    if (this.score >= this.maxScore) {
+      this.score = this.maxScore;
+      this.maxedOut = true;
+      this.over = true;
+      return this.lastClear;
+    }
+
     this._spawn();
     return this.lastClear;
   }
@@ -528,6 +545,7 @@ export class Tetris {
       combo: this.combo,
       backToBack: this.backToBack,
       over: this.over,
+      maxedOut: this.maxedOut,
       lastClear: this.lastClear,
       stats: { ...this.stats, clears: this.stats.clears.slice() },
     };
@@ -582,6 +600,7 @@ export class Tetris {
     this.combo = s.combo;
     this.backToBack = s.backToBack;
     this.over = s.over;
+    this.maxedOut = s.maxedOut ?? false;
     this.lastClear = s.lastClear;
     this.stats = { ...s.stats, clears: s.stats.clears.slice() };
     if (typeof s.rngState === 'number') this.rng = mulberry32(s.rngState);

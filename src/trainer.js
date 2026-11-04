@@ -10,11 +10,16 @@ export const CHECKPOINT_KEY = 'tetris-ga-checkpoint-v1';
 export function inlineEvaluator() {
   return {
     size: 1,
-    async evaluate(genomes, opts) {
+    async evaluate(genomes, opts, onProgress) {
       const { evaluateGenome } = await import('./evaluate.js');
-      return genomes.map((g) => {
+      return genomes.map((g, i) => {
         const r = evaluateGenome(Float64Array.from(g), opts);
-        return { fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces, survivalRate: r.survivalRate };
+        const out = {
+          fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces,
+          survivalRate: r.survivalRate, maxedOutRate: r.maxedOutRate, tspins: r.tspins,
+        };
+        if (onProgress) onProgress(i + 1, genomes.length, []);
+        return out;
       });
     },
     dispose() {},
@@ -34,20 +39,34 @@ export function workerPoolEvaluator(workerUrl, size = 0) {
 
   const run = (worker, genomes, opts) => new Promise((resolve, reject) => {
     const id = nextId++;
+    const cleanup = () => {
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
+      worker.removeEventListener('messageerror', onError);
+    };
     const onMessage = (event) => {
       if (event.data.id !== id) return;
-      worker.removeEventListener('message', onMessage);
+      cleanup();
       if (event.data.error) reject(new Error(event.data.error));
       else resolve(event.data.results);
     };
+    // Without this a worker that fails to load never settles its promise and
+    // training hangs for ever with no error anywhere — which is exactly how it
+    // behaved in browsers that refuse module workers.
+    const onError = (event) => {
+      cleanup();
+      reject(new Error(event.message || 'worker failed'));
+    };
     worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    worker.addEventListener('messageerror', onError);
     worker.postMessage({ id, genomes, ...opts });
   });
 
   const pool = createPool(workers, run);
   return {
     size: pool.size,
-    evaluate: (genomes, opts) => pool.evaluate(genomes, opts),
+    evaluate: (genomes, opts, onProgress) => pool.evaluate(genomes, opts, onProgress),
     dispose() { for (const w of workers) w.terminate(); },
   };
 }
@@ -63,12 +82,16 @@ export class Trainer {
       evaluator = inlineEvaluator(),
       storage = typeof localStorage !== 'undefined' ? localStorage : null,
       onGeneration = null,
+      onProgress = null,
     } = options;
 
     this.ga = new GA(config);
     this.evaluator = evaluator;
     this.storage = storage;
     this.onGeneration = onGeneration;
+    this.onProgress = onProgress;
+    /** How far through the current generation the evaluators are. */
+    this.progress = { done: 0, total: 0, bestScore: 0 };
     this.running = false;
     this._loop = null;
   }
@@ -89,9 +112,19 @@ export class Trainer {
 
   async runGeneration() {
     const { maxPieces, lookahead, useHold } = this.ga.config;
-    const results = await this.evaluator.evaluate(this.ga.genomes(), {
-      seeds: this.seeds(), maxPieces, lookahead, useHold,
-    });
+    const total = this.ga.population.length;
+    this.progress = { done: 0, total, bestScore: 0 };
+
+    const results = await this.evaluator.evaluate(
+      this.ga.genomes(),
+      { seeds: this.seeds(), maxPieces, lookahead, useHold },
+      (done, count, partial) => {
+        let bestScore = 0;
+        for (const r of partial) if (r && r.score > bestScore) bestScore = r.score;
+        this.progress = { done, total: count, bestScore };
+        if (this.onProgress) this.onProgress(this.progress, this);
+      },
+    );
     const stats = this.ga.submit(results);
     this.save();
     if (this.onGeneration) this.onGeneration(stats, this);

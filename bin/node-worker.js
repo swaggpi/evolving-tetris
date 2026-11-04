@@ -9,7 +9,10 @@ parentPort.on('message', ({ id, genomes, seeds, maxPieces, lookahead, useHold })
   try {
     const results = genomes.map((genome) => {
       const r = evaluateGenome(Float64Array.from(genome), { seeds, maxPieces, lookahead, useHold });
-      return { fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces, survivalRate: r.survivalRate };
+      return {
+        fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces,
+        survivalRate: r.survivalRate, maxedOutRate: r.maxedOutRate, tspins: r.tspins,
+      };
     });
     parentPort.postMessage({ id, results });
   } catch (error) {

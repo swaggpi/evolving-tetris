@@ -278,6 +278,8 @@ function createGlPainter(canvas) {
 
 function createCanvasPainter(canvas) {
   const ctx = canvas.getContext('2d');
+  const css = ([r, g, b], a) => `rgba(${(r * 255) | 0},${(g * 255) | 0},${(b * 255) | 0},${a})`;
+
   return {
     backend: '2d',
     draw(boards, cssWidth, cssHeight) {
@@ -288,33 +290,68 @@ function createCanvasPainter(canvas) {
       for (const board of boards) {
         for (const inst of [...frameOf(board), ...instancesOf(board)]) {
           const [x, y, w, h] = inst.rect;
-          const [r, g, b, a] = inst.color;
-          const css = `rgba(${(r * 255) | 0},${(g * 255) | 0},${(b * 255) | 0},`;
+          const alpha = inst.color[3];
           const kind = inst.meta[0];
 
           if (kind === KIND_FLAT) {
-            ctx.fillStyle = `${css}${a})`;
+            ctx.fillStyle = css(inst.color, alpha);
             ctx.fillRect(x, y, w, h);
             continue;
           }
+
           if (kind === KIND_WELL) {
-            ctx.fillStyle = `${css}${a})`;
+            // Backdrop plus the same faint rule the shader draws, so the well
+            // reads as a grid rather than a void.
+            ctx.fillStyle = css(inst.color, alpha);
             ctx.fillRect(x, y, w, h);
+            const rows = inst.meta[1];
+            const cell = h / rows;
+            if (cell >= 4) {
+              ctx.strokeStyle = `rgba(236,233,245,${0.05 * alpha})`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              for (let i = 1; i < rows; i++) {
+                const ly = Math.round(y + i * cell) + 0.5;
+                ctx.moveTo(x, ly);
+                ctx.lineTo(x + w, ly);
+              }
+              for (let i = 1; i < rows / 2; i++) {
+                const lx = Math.round(x + i * cell) + 0.5;
+                ctx.moveTo(lx, y);
+                ctx.lineTo(lx, y + h);
+              }
+              ctx.stroke();
+            }
             continue;
           }
+
           if (kind === KIND_GHOST) {
-            ctx.strokeStyle = `${css}0.5)`;
+            // Outline only, and thin: it must not read as a placed block.
+            ctx.strokeStyle = css(inst.color, 0.5 * alpha);
             ctx.lineWidth = Math.max(1, w * 0.1);
-            ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+            const inset = ctx.lineWidth / 2;
+            ctx.strokeRect(x + inset, y + inset, w - ctx.lineWidth, h - ctx.lineWidth);
             continue;
           }
-          ctx.fillStyle = `${css}${a})`;
+
+          // A block, shaded to match the shader: lit top left, shadowed bottom
+          // right, with a dark seam so neighbours stay distinct.
+          const e = Math.max(1, w * 0.16);
+          ctx.fillStyle = css(inst.color, alpha);
           ctx.fillRect(x, y, w, h);
-          const lip = Math.max(1, w * 0.16);
-          ctx.fillStyle = 'rgba(255,255,255,0.34)';
-          ctx.fillRect(x, y, w, lip);
-          ctx.fillStyle = 'rgba(0,0,0,0.3)';
-          ctx.fillRect(x, y + h - lip, w, lip);
+          ctx.fillStyle = `rgba(255,255,255,${0.4 * alpha})`;
+          ctx.fillRect(x, y, w, e);
+          ctx.fillStyle = `rgba(255,255,255,${0.22 * alpha})`;
+          ctx.fillRect(x, y, e, h);
+          ctx.fillStyle = `rgba(0,0,0,${0.36 * alpha})`;
+          ctx.fillRect(x, y + h - e, w, e);
+          ctx.fillStyle = `rgba(0,0,0,${0.22 * alpha})`;
+          ctx.fillRect(x + w - e, y, e, h);
+          if (w >= 6) {
+            ctx.strokeStyle = `rgba(8,8,13,${0.9 * alpha})`;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+          }
         }
       }
     },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GA, crossover, gaussian, lineCeiling } from '../src/ga.js';
+import { GA, crossover, gaussian } from '../src/ga.js';
 import { BASELINE_WEIGHTS, normalize, randomWeights } from '../src/agent.js';
 import { evaluateGenome, playGame } from '../src/evaluate.js';
 import { Trainer, inlineEvaluator } from '../src/trainer.js';
@@ -46,26 +46,35 @@ test('elitism means the recorded champion can never get worse', () => {
   }
 });
 
-test('the piece cap grows only once the champion reaches its ceiling', () => {
-  const ga = new GA({ ...FAST, maxPieces: 300, capGrowth: 2, capTrigger: 0.9 });
-  const ceiling = lineCeiling(300);
+const results = (count, fields) => Array.from({ length: count }, () => ({ lines: 0, score: 0, ...fields }));
 
-  // Nowhere near the ceiling: the cap must stay put, so weak generations stay
-  // cheap to evaluate.
-  ga.submit(ga.genomes().map(() => ({ fitness: 1, lines: 5, score: 5 })));
+test('the piece cap grows only once the champion stops dying', () => {
+  const ga = new GA({ ...FAST, maxPieces: 300, capGrowth: 2, capTrigger: 0.5 });
+
+  // Champion still topping out: more pieces would tell us nothing, so the cap
+  // holds and weak generations stay cheap to evaluate.
+  ga.submit(results(FAST.populationSize, { fitness: 500, survivalRate: 0 }));
   assert.equal(ga.config.maxPieces, 300);
 
-  // Champion at the ceiling: the signal is saturating, so the cap doubles.
-  const stats = ga.submit(ga.genomes().map(() => ({ fitness: ceiling, lines: ceiling, score: 1 })));
-  assert.equal(stats.saturated, true);
+  // Champion now surviving its whole budget: the cap is what is limiting the
+  // score, so it doubles.
+  const stats = ga.submit(results(FAST.populationSize, { fitness: 900, survivalRate: 1 }));
+  assert.equal(stats.maxedOut, false);
   assert.equal(ga.config.maxPieces, 600);
+});
+
+test('a champion that has maxed out the score does not grow the cap', () => {
+  // There is nothing above a maxed-out counter, so longer games buy nothing.
+  const ga = new GA({ ...FAST, maxPieces: 400 });
+  const stats = ga.submit(results(FAST.populationSize, { fitness: 1e6, survivalRate: 1, maxedOutRate: 1 }));
+  assert.equal(stats.maxedOut, true);
+  assert.equal(ga.config.maxPieces, 400);
 });
 
 test('the piece cap never grows past its limit', () => {
   const ga = new GA({ ...FAST, maxPieces: 400, capGrowth: 4, maxPiecesLimit: 1000 });
   for (let i = 0; i < 5; i++) {
-    const ceiling = lineCeiling(ga.config.maxPieces);
-    ga.submit(ga.genomes().map(() => ({ fitness: ceiling, lines: ceiling, score: 1 })));
+    ga.submit(results(FAST.populationSize, { fitness: 100, survivalRate: 1 }));
   }
   assert.equal(ga.config.maxPieces, 1000);
 });

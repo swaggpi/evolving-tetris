@@ -17,9 +17,15 @@ export function createPool(workers, run, options = {}) {
   return {
     size: workers.length,
 
-    async evaluate(genomes, opts) {
+    /**
+     * @param {(done:number, total:number, results:object[]) => void} [onProgress]
+     *        called as each batch lands, so a caller can show how far through
+     *        the generation it is rather than freezing until the last worker.
+     */
+    async evaluate(genomes, opts, onProgress) {
       const results = new Array(genomes.length);
       let next = 0;
+      let done = 0;
 
       await Promise.all(workers.map(async (worker) => {
         while (next < genomes.length) {
@@ -28,6 +34,8 @@ export function createPool(workers, run, options = {}) {
           const slice = genomes.slice(start, next);
           const out = await run(worker, slice, opts);
           for (let i = 0; i < out.length; i++) results[start + i] = out[i];
+          done += out.length;
+          if (onProgress) onProgress(done, genomes.length, results);
         }
       }));
 

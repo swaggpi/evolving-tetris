@@ -20,14 +20,25 @@
 
     <p class="readout">
       <span class="readout-line">Generation <b id="r-gen">1</b></span>
-      <span class="readout-line">Best so far <b id="r-best">—</b> <i>lines</i></span>
+      <span class="readout-line">Best score <b id="r-best">—</b></span>
       <span class="readout-line"><b id="r-alive">—</b> <i>of</i> <b id="r-pop">—</b> <i>still playing</i></span>
     </p>
+
+    <div class="progress" id="progress">
+      <div class="progress-track"><span class="progress-fill" id="progress-fill"></span></div>
+      <p class="progress-label">
+        <span id="progress-text">Scoring generation 1</span>
+        <span id="progress-best"></span>
+      </p>
+    </div>
 
     <div class="stage">
       <figure class="champ">
         <canvas id="champ-board"></canvas>
-        <figcaption>Best player so far<span id="champ-origin"></span></figcaption>
+        <figcaption>
+          Best player so far<span id="champ-origin"></span>
+          <span class="champ-score"><b id="champ-score">0</b> this game<em id="champ-maxed" hidden>maxed out</em></span>
+        </figcaption>
       </figure>
 
       <div class="stage-right">
@@ -113,17 +124,24 @@
         saying how much each of those matters. Those ten numbers are the whole player.
       </p>
       <p>
-        A generation is <b id="x-pop">60</b> players with different numbers, each handed the
+        A generation is <b id="x-pop">48</b> players with different numbers, each handed the
         identical sequence of pieces so luck cannot decide it. They all play until they
-        top out. The ones that cleared the most lines become parents: their numbers are
+        top out. The ones that <b>scored</b> highest become parents: their numbers are
         averaged, weighted towards the better parent, and nudged at random. That makes the
         next generation. Repeat.
       </p>
       <p>
+        Scoring is the real thing: 100 for one line, 300 for two, 500 for three and
+        <b>800 for a tetris</b>, doubled again by combos and back-to-backs, all multiplied
+        by the level. So selecting on score and not on lines pushes the bot towards
+        patience &mdash; digging a well and waiting for an I piece beats clearing singles.
+        The counter stops at <b>1,000,000</b>, the way an arcade machine tops out, and a
+        bot that gets there has won outright.
+      </p>
+      <p>
         Early rounds are a massacre &mdash; most players flood their board within a few dozen
         pieces. Within a handful of generations something that plays respectably appears,
-        and it was never designed, only selected. The bot shipped with this page clears
-        about <b>5,900 lines</b> on boards it has never seen.
+        and it was never designed, only selected.
       </p>
       <p class="footnote">
         All of it runs on your machine, in background threads so the animation stays smooth.

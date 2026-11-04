@@ -30,8 +30,14 @@ for (const file of ['index.html', 'styles.css', 'pretrained.json']) {
   }
 }
 
-const app = readFileSync(join(root, 'web', 'app.js'), 'utf8').replaceAll("'../src/", "'./src/");
+const source = readFileSync(join(root, 'web', 'app.js'), 'utf8');
+const expected = (source.match(/'\.\.\/src\//g) ?? []).length;
+if (expected === 0) {
+  throw new Error("web/app.js has no '../src/' imports — the dev layout is broken, or the paths were already flattened");
+}
+const app = source.replaceAll("'../src/", "'./src/");
 if (app.includes('../src/')) throw new Error('an ../src/ reference survived the rewrite');
 writeFileSync(join(out, 'app.js'), app);
+console.log(`rewrote ${expected} module paths`);
 
 console.log(`built ${out}`);

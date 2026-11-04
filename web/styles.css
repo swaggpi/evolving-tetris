@@ -250,3 +250,52 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; }
 }
+
+/* ----------------------------------------------------------- progress bar */
+.progress { margin: -8px 0 clamp(26px, 4vw, 42px); max-width: 640px; }
+.progress-track {
+  height: 3px;
+  background: var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--lav);
+  border-radius: 999px;
+  transition: width 180ms linear;
+}
+.progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 8px 0 0;
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.05em;
+  color: var(--faint);
+}
+#progress-best { color: var(--muted); }
+
+.champ-score {
+  display: block;
+  margin-top: 5px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.champ-score b { color: var(--text); font-variant-numeric: tabular-nums; }
+.champ-score em {
+  font-style: normal;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #241a05;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: reduce) { .progress-fill { transition: none; } }

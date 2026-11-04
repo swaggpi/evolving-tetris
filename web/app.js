@@ -5,17 +5,18 @@
 // and exposes two buttons. Everything that used to be a form field is a
 // constant here, chosen so a generation lands in a second or two at the start.
 
-import { createPainter } from './src/boardpainter.js';
-import { drawPiece } from './src/renderer.js';
-import { drawRibbon } from './src/ribbon.js';
-import { Trainer, workerPoolEvaluator } from './src/trainer.js';
-import { CheckpointStore } from './src/checkpoints.js';
-import { Spectator } from './src/spectator.js';
-import { HumanGame } from './src/human.js';
-import { GENOME_VERSION } from './src/features.js';
+import { createPainter } from '../src/boardpainter.js';
+import { drawPiece } from '../src/renderer.js';
+import { drawRibbon } from '../src/ribbon.js';
+import { Trainer, workerPoolEvaluator } from '../src/trainer.js';
+import { CheckpointStore } from '../src/checkpoints.js';
+import { Spectator } from '../src/spectator.js';
+import { HumanGame } from '../src/human.js';
+import { GENOME_VERSION } from '../src/features.js';
+import { MAX_SCORE } from '../src/engine.js';
 
 const $ = (id) => document.getElementById(id);
-const WORKER_URL = new URL('./src/worker.js', import.meta.url);
+const WORKER_URL = new URL('../src/worker.js', import.meta.url);
 
 const CONFIG = {
   populationSize: 48,
@@ -80,21 +81,32 @@ let fieldGeneration = -1;
 let champion = null;
 let championId = null;
 
+const num = (v) => Math.round(v).toLocaleString();
+
 function buildTrainer({ resume = true } = {}) {
   const evaluator = workerPoolEvaluator(WORKER_URL);
-  const options = { config: CONFIG, evaluator, onGeneration };
+  const options = { config: CONFIG, evaluator, onGeneration, onProgress };
   return (resume && Trainer.load(options)) || new Trainer(options);
 }
 
 function onGeneration(stats, t) {
   $('r-gen').textContent = t.generation + 1;
-  $('r-best').textContent = t.best ? Math.round(t.best.lines).toLocaleString() : '—';
+  $('r-best').textContent = t.best ? num(t.best.score) : '—';
   if (t.best) store.record({ ...t.best, label: `generation ${t.best.generation + 1}` });
   paintRibbon(t);
 }
 
+/** How far through scoring the current generation the workers are. */
+function onProgress(progress, t) {
+  const share = progress.total ? progress.done / progress.total : 0;
+  $('progress-fill').style.width = `${(share * 100).toFixed(1)}%`;
+  $('progress-text').textContent =
+    `Scoring generation ${t.generation + 1} — ${progress.done} of ${progress.total} players`;
+  $('progress-best').textContent = progress.bestScore ? `best this round ${num(progress.bestScore)}` : '';
+}
+
 function paintRibbon(t) {
-  drawRibbon($('ribbon'), t.ga.history.map((s) => s.bestLines), t.running);
+  drawRibbon($('ribbon'), t.ga.history.map((s) => s.bestScore ?? s.bestLines), t.running);
 }
 
 /** Rebuild the on-screen sample whenever a new generation starts being scored. */
@@ -168,7 +180,10 @@ function renderWatch(dt) {
 
   if (champion) {
     champion.advance(dt);
-    paint('champ-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.champion), state: champion.state() }]);
+    const state = champion.state();
+    paint('champ-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.champion), state }]);
+    $('champ-score').textContent = num(state.score);
+    $('champ-maxed').hidden = !state.maxedOut;
     if (champion.done) championId = null;
   }
 }
@@ -199,6 +214,8 @@ $('btn-restart').addEventListener('click', async () => {
   trainer = buildTrainer({ resume: false });
   $('r-gen').textContent = '1';
   $('r-best').textContent = '—';
+  $('progress-fill').style.width = '0%';
+  $('progress-best').textContent = '';
   $('btn-pause').textContent = 'Pause';
   paintRibbon(trainer);
   trainer.start();
@@ -283,20 +300,23 @@ function renderFight(dt) {
     { x: 3 + leftState.width * cell + 52, y: 3, cell, state: rightState, frame: fight.over && rightState.lines >= leftState.lines ? LEADER : EDGE },
   ], 6);
 
-  $('score-left').querySelector('b').textContent = leftState.lines;
-  $('score-right').querySelector('b').textContent = rightState.lines;
+  $('score-left').querySelector('b').textContent = num(leftState.score);
+  $('score-right').querySelector('b').textContent = num(rightState.score);
 
   if (!fight.over && finished(fight.left) && finished(fight.right)) {
     fight.over = true;
-    const l = leftState.lines;
-    const r = rightState.lines;
+    const l = leftState.score;
+    const r = rightState.score;
     if (l === r) {
-      $('fo-verdict').textContent = `Dead heat, ${l} lines each.`;
+      $('fo-verdict').textContent = `Dead heat, ${num(l)} each.`;
       return;
     }
     const winner = l > r ? 'left' : 'right';
+    const maxed = (winner === 'left' ? leftState : rightState).maxedOut;
     $(`score-${winner}`).classList.add('winner');
-    $('fo-verdict').textContent = `${$(`name-${winner}`).textContent} wins, ${Math.max(l, r)} to ${Math.min(l, r)}.`;
+    $('fo-verdict').textContent = maxed
+      ? `${$(`name-${winner}`).textContent} maxed out the counter at ${num(MAX_SCORE)}.`
+      : `${$(`name-${winner}`).textContent} wins, ${num(Math.max(l, r))} to ${num(Math.min(l, r))}.`;
   }
 }
 
@@ -324,7 +344,7 @@ function renderPlay(dt) {
   const state = human.state();
   paint('play-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.play), state }]);
   $('play-lines').textContent = state.lines;
-  $('play-score').textContent = state.score.toLocaleString();
+  $('play-score').textContent = num(state.score);
 
   const hold = $('play-hold').getContext('2d');
   hold.clearRect(0, 0, 104, 60);
@@ -365,7 +385,7 @@ try {
 $('x-pop').textContent = CONFIG.populationSize;
 trainer = buildTrainer();
 $('r-gen').textContent = trainer.generation + 1;
-if (trainer.best) $('r-best').textContent = Math.round(trainer.best.lines).toLocaleString();
+if (trainer.best) $('r-best').textContent = num(trainer.best.score);
 paintRibbon(trainer);
 window.addEventListener('resize', () => paintRibbon(trainer));
 trainer.start();

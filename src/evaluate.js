@@ -27,7 +27,11 @@ export function playGame(weights, opts = {}) {
     lines: game.lines,
     score: game.score,
     level: game.level,
+    // Still standing when the piece budget ran out, as opposed to topping out
+    // or maxing the score counter — this is what says the cap was the binding
+    // constraint and the games should be allowed to run longer.
     survived: !game.over,
+    maxedOut: game.maxedOut,
     tspins: game.stats.tspins,
     clears: Array.from(game.stats.clears),
   };
@@ -42,13 +46,17 @@ export function evaluateGenome(weights, opts = {}) {
   const runs = seeds.map((seed) => playGame(weights, { seed, maxPieces, lookahead, useHold }));
   const mean = (pick) => runs.reduce((a, r) => a + pick(r), 0) / runs.length;
   return {
-    // Lines are the objective; score only breaks ties between genomes that
-    // cleared the same number of lines.
-    fitness: mean((r) => r.lines) + mean((r) => r.score) / 1e6,
+    // Score is the objective, so selection favours tetrises, back-to-backs and
+    // T-spins over clearing singles as fast as possible. The piece term is a
+    // thousandth of a point and only separates genomes that both maxed out:
+    // between two perfect scores the faster one wins.
+    fitness: mean((r) => r.score) - mean((r) => r.pieces) * 0.001,
     lines: mean((r) => r.lines),
     score: mean((r) => r.score),
     pieces: mean((r) => r.pieces),
     survivalRate: mean((r) => (r.survived ? 1 : 0)),
+    maxedOutRate: mean((r) => (r.maxedOut ? 1 : 0)),
+    tspins: mean((r) => r.tspins),
     runs,
   };
 }

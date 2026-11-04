@@ -8,7 +8,10 @@ self.onmessage = (event) => {
     const results = genomes.map((genome) => {
       const r = evaluateGenome(Float64Array.from(genome), { seeds, maxPieces, lookahead, useHold });
       // runs[] is bulky and unread on the main thread; keep the clone small.
-      return { fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces, survivalRate: r.survivalRate };
+      return {
+        fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces,
+        survivalRate: r.survivalRate, maxedOutRate: r.maxedOutRate, tspins: r.tspins,
+      };
     });
     self.postMessage({ id, results });
   } catch (error) {
