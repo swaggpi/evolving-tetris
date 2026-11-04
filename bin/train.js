@@ -140,12 +140,16 @@ const holdoutOpts = { seeds: [90001, 90002, 90003, 90004, 90005], maxPieces: Num
 const holdout = config.game === '3d'
   ? evaluateGenome3D(Float64Array.from(best.weights), holdoutOpts)
   : evaluateGenome(Float64Array.from(best.weights), holdoutOpts);
-const baseline = config.game === '3d' ? holdout : evaluateGenome(BASELINE_WEIGHTS, holdoutOpts);
+// There is no hand-tuned 3D vector to compare against, so 3D prints no
+// baseline rather than printing the champion's own figures twice.
+const baseline = config.game === '3d' ? null : evaluateGenome(BASELINE_WEIGHTS, holdoutOpts);
 console.log(`\nconfirmation: ${trainer.solved ? 'passed' : 'not passed'}`
   + `${trainer.verifying ? ` (${trainer.verifying.done}/${trainer.verifying.games} games)` : ''}`);
 console.log(`\nheld-out (5 unseen seeds, ${args.holdoutPieces ?? 2000} pieces):`);
 console.log(`  evolved   ${Math.round(holdout.score).toLocaleString()} pts, ${holdout.lines.toFixed(0)} lines, maxed out ${(holdout.maxedOutRate * 100).toFixed(0)}%`);
-console.log(`  baseline  ${Math.round(baseline.score).toLocaleString()} pts, ${baseline.lines.toFixed(0)} lines`);
+if (baseline) {
+  console.log(`  baseline  ${Math.round(baseline.score).toLocaleString()} pts, ${baseline.lines.toFixed(0)} lines`);
+}
 
 writeChampion(trainer, {
   seeds: 5,

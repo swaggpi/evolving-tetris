@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 420" width="820" height="420" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+<rect width="820" height="420" fill="#08080b"/>
+<text x="78" y="22" fill="#ece9f5" font-size="13">3D training — score per generation</text>
+<line x1="78" y1="372" x2="794" y2="372" stroke="#1e1e28"/>
+<text x="68" y="376" fill="#5f5b73" font-size="11" text-anchor="end">10</text>
+<line x1="78" y1="315.6666666666667" x2="794" y2="315.6666666666667" stroke="#1e1e28"/>
+<text x="68" y="319.6666666666667" fill="#5f5b73" font-size="11" text-anchor="end">100</text>
+<line x1="78" y1="259.33333333333337" x2="794" y2="259.33333333333337" stroke="#1e1e28"/>
+<text x="68" y="263.33333333333337" fill="#5f5b73" font-size="11" text-anchor="end">1k</text>
+<line x1="78" y1="203" x2="794" y2="203" stroke="#1e1e28"/>
+<text x="68" y="207" fill="#5f5b73" font-size="11" text-anchor="end">10k</text>
+<line x1="78" y1="146.66666666666669" x2="794" y2="146.66666666666669" stroke="#1e1e28"/>
+<text x="68" y="150.66666666666669" fill="#5f5b73" font-size="11" text-anchor="end">100k</text>
+<line x1="78" y1="90.33333333333331" x2="794" y2="90.33333333333331" stroke="#1e1e28"/>
+<text x="68" y="94.33333333333331" fill="#5f5b73" font-size="11" text-anchor="end">1M</text>
+<line x1="78" y1="34" x2="794" y2="34" stroke="#1e1e28"/>
+<text x="68" y="38" fill="#5f5b73" font-size="11" text-anchor="end">10M</text>
+<text x="78" y="398" fill="#5f5b73" font-size="11" text-anchor="middle">1</text>
+<text x="221.20000000000002" y="398" fill="#5f5b73" font-size="11" text-anchor="middle">2</text>
+<text x="364.40000000000003" y="398" fill="#5f5b73" font-size="11" text-anchor="middle">3</text>
+<text x="507.59999999999997" y="398" fill="#5f5b73" font-size="11" text-anchor="middle">4</text>
+<text x="650.8000000000001" y="398" fill="#5f5b73" font-size="11" text-anchor="middle">5</text>
+<text x="794" y="398" fill="#5f5b73" font-size="11" text-anchor="middle">6</text>
+<text x="436" y="414" fill="#8f8aa3" font-size="11" text-anchor="middle">generation</text>
+<path d="M78.0,281.8 L221.2,197.2 L364.4,141.5 L507.6,109.9 L650.8,75.7 L794.0,42.0" fill="none" stroke="#e8c07d" stroke-width="2" stroke-linejoin="round"/>
+<path d="M78.0,354.0 L221.2,274.8 L364.4,206.6 L507.6,145.1 L650.8,99.3 L794.0,51.4" fill="none" stroke="#8fdcb4" stroke-width="2" stroke-linejoin="round"/>
+<rect x="626" y="52" width="9" height="9" fill="#e8c07d" rx="2"/>
+<text x="640" y="60" fill="#8f8aa3" font-size="11">best of generation</text>
+<rect x="626" y="69" width="9" height="9" fill="#8fdcb4" rx="2"/>
+<text x="640" y="77" fill="#8f8aa3" font-size="11">population average</text>
+<text x="794" y="22" fill="#8f8aa3" font-size="11" text-anchor="end">6 generations · best 7,204,900</text>
+</svg>

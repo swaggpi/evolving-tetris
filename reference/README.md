@@ -14,16 +14,31 @@ they scored on games they had never seen.
 
 Measured on five seeds the runs never trained against.
 
-| | score | lines | games that maxed out | confirmed |
+| | score | lines or layers | games that maxed out | confirmed |
 | --- | --- | --- | --- | --- |
-| 2D champion | **882,067,035** | 11,287 | 80% | **yes, 10/10** |
-| 2D reference weights | 644,871 | 288 | 0% | no |
+| 2D champion | **882,067,035** | 11,287 lines | 80% | **yes, 10/10** |
+| 2D reference weights | 644,871 | 288 lines | 0% | no |
+| 3D champion | 14,567,040 | 441 layers | 0% | **no** |
 
 "Confirmed" means the champion cleared 100,000,000 in ten consecutive games
-on seeds it had never been trained against. It is worth seeing how that one
+on seeds it had never been trained against. It is worth seeing how the 2D one
 went: the check failed on game 1, then on game 2 of a later champion, and
 only then passed ten from ten. Two generations would have been declared
 finished by the training scores alone.
+
+The 3D champion is **not** confirmed and should not be read as the 2D one's
+equal. It is 6.9x short of the bar and never maxed out a game. It was still
+improving when its run ended — roughly five times better per generation, 400
+to 7,204,900 over six — so the number says where a short run got to, not
+where the method tops out. A 3D generation costs around ten times a 2D one
+(a piece has about 970 placements against 34), and the piece cap doubles as
+the champion outgrows it, so the last generation of that run took 50 minutes
+on its own.
+
+The two games also do not share a scale. A 3D layer is a hundred cubes
+against a line's ten, cleared by pieces of four either way, so layers are
+far rarer than lines and the level climbs every five rather than every ten.
+Compare each against its own history, not against the other.
 
 Each JSON is what `bin/train.js` writes and what the page loads: the ten
 weights, the feature names they line up with, the config that produced them,
