@@ -7,6 +7,7 @@ import { availableParallelism } from 'node:os';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Trainer } from '../src/trainer.js';
+import { createPool } from '../src/pool.js';
 import { FEATURE_NAMES, GENOME_VERSION } from '../src/features.js';
 import { evaluateGenome } from '../src/evaluate.js';
 import { BASELINE_WEIGHTS } from '../src/agent.js';
@@ -35,7 +36,8 @@ function nodePoolEvaluator(size) {
   const url = new URL('./node-worker.js', import.meta.url);
   const workers = Array.from({ length: size }, () => new Worker(fileURLToPath(url)));
   let nextId = 0;
-  const runOn = (worker, genomes, opts) => new Promise((resolve, reject) => {
+
+  const run = (worker, genomes, opts) => new Promise((resolve, reject) => {
     const id = nextId++;
     const onMessage = (msg) => {
       if (msg.id !== id) return;
@@ -46,15 +48,11 @@ function nodePoolEvaluator(size) {
     worker.on('message', onMessage);
     worker.postMessage({ id, genomes, ...opts });
   });
+
+  const pool = createPool(workers, run);
   return {
-    size,
-    async evaluate(genomes, opts) {
-      const chunk = Math.ceil(genomes.length / size);
-      const chunks = [];
-      for (let i = 0; i < genomes.length; i += chunk) chunks.push(genomes.slice(i, i + chunk));
-      const done = await Promise.all(chunks.map((c, i) => runOn(workers[i], c, opts)));
-      return done.flat();
-    },
+    size: pool.size,
+    evaluate: (genomes, opts) => pool.evaluate(genomes, opts),
     dispose() { for (const w of workers) w.terminate(); },
   };
 }

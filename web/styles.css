@@ -106,10 +106,16 @@ figcaption {
 #champ-origin::before { content: " · "; }
 
 canvas { display: block; }
-#champ-board, .framed {
+#champ-board, #arena-board, #play-board {
+  /* content-box so the 1px border sits outside the width the painter sets;
+     with the global border-box the border would eat into the drawing area and
+     clip the right and bottom edges of the board. */
+  box-sizing: content-box;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--sunk);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(236, 233, 245, 0.04);
+  max-width: 100%;
 }
 
 .stage-right {
@@ -117,25 +123,9 @@ canvas { display: block; }
   flex-direction: column;
   gap: clamp(26px, 4vw, 46px);
 }
-.field-grid {
-  display: grid;
-  /* Fixed-width columns, not 1fr: these boards must stay small enough to read
-     as a crowd beside the champion, however wide the viewport gets. */
-  grid-template-columns: repeat(6, 74px);
-  justify-content: start;
-  gap: 9px;
-}
-@media (max-width: 900px) { .field-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-.cell {
-  border: 1px solid var(--line-soft);
-  border-radius: 6px;
-  background: var(--sunk);
-  overflow: hidden;
-  transition: opacity 600ms ease, border-color 300ms ease;
-}
-.cell canvas { width: 100%; height: auto; }
-.cell.dead { opacity: 0.17; }
-.cell.leader { border-color: var(--amber); }
+/* The population is one canvas holding every board: the painter lays them out
+   and sizes the element, so nothing can be clipped by a mismatched box. */
+#field { max-width: 100%; }
 
 /* --------------------------------------------------------------- ribbon */
 #ribbon { width: 100%; height: 84px; }
@@ -200,11 +190,38 @@ kbd {
   color: var(--muted);
 }
 
-/* ----------------------------------------------------------- fight view */
-.lede { margin: clamp(26px, 4vw, 44px) 0 0; color: var(--muted); max-width: 54ch; }
-.fight-stage { display: flex; flex-wrap: wrap; gap: clamp(20px, 4vw, 44px); margin-top: 26px; }
-.fighter figcaption b { color: var(--text); }
-.fighter.winner figcaption b { color: var(--amber); }
+/* ----------------------------------------------------------- arena view */
+.lede { margin: clamp(26px, 4vw, 44px) 0 0; color: var(--muted); max-width: 56ch; }
+.arena-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+.versus {
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.arena { display: flex; flex-wrap: wrap; align-items: flex-start; gap: clamp(18px, 3vw, 36px); margin-top: 26px; }
+.arena-scores { display: flex; flex-direction: column; gap: 18px; }
+.score { margin: 0; display: flex; align-items: baseline; gap: 0.4em; flex-wrap: wrap; }
+.score b {
+  font: 300 clamp(26px, 4vw, 38px)/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+.score i { font-style: normal; color: var(--faint); font-size: 13px; }
+.score span {
+  flex-basis: 100%;
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.score.winner b { color: var(--amber); }
 .verdict { min-height: 1.6em; margin: 22px 0 0; font: 500 15px/1.6 var(--sans); color: var(--amber); }
 
 /* --------------------------------------------------------------- explain */

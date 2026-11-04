@@ -5,7 +5,8 @@
 // and exposes two buttons. Everything that used to be a form field is a
 // constant here, chosen so a generation lands in a second or two at the start.
 
-import { drawBoard, drawPiece } from './src/renderer.js';
+import { createPainter } from './src/boardpainter.js';
+import { drawPiece } from './src/renderer.js';
 import { drawRibbon } from './src/ribbon.js';
 import { Trainer, workerPoolEvaluator } from './src/trainer.js';
 import { CheckpointStore } from './src/checkpoints.js';
@@ -23,6 +24,38 @@ const CONFIG = {
   eliteCount: 4,
 };
 const ON_SCREEN = 12;
+const FIELD_COLUMNS = 6;
+// Cell sizes in CSS pixels. Canvases are sized from these, never the other way
+// round, so a board can never be drawn larger than the canvas holding it.
+const CELL = { champion: 24, field: 7, arena: 22, play: 28 };
+const LEADER = '#e8c07d';
+const EDGE = '#232330';
+
+const painters = {};
+const painterFor = (id) => (painters[id] ??= createPainter($(id)));
+
+/**
+ * Largest cell size that still fits `cols` columns in the space available.
+ * Boards are sized from this, never scaled by CSS afterwards: a canvas with a
+ * fixed pixel height squashed into a narrower box distorts the whole board.
+ */
+function cellFor(cols, preferred, gaps = 0, container = null) {
+  const room = Math.min(container?.clientWidth || Infinity, document.querySelector('main').clientWidth);
+  if (!Number.isFinite(room)) return preferred;
+  return Math.max(3, Math.min(preferred, Math.floor((room - gaps) / cols)));
+}
+
+/** Draw boards onto a canvas, sizing the canvas to fit them exactly. */
+function paint(id, boards, pad = 0) {
+  const painter = painterFor(id);
+  let width = 0;
+  let height = 0;
+  for (const b of boards) {
+    width = Math.max(width, b.x + b.state.width * b.cell);
+    height = Math.max(height, b.y + b.state.height * b.cell);
+  }
+  painter.draw(boards, width + pad, height + pad);
+}
 
 const store = new CheckpointStore();
 let pretrained = null;
@@ -71,28 +104,13 @@ function syncField() {
   const seed = trainer.seeds()[0];
   const population = trainer.ga.population;
 
-  if (field.length !== ON_SCREEN) {
-    $('field').replaceChildren();
-    field = Array.from({ length: ON_SCREEN }, () => {
-      const wrap = document.createElement('div');
-      wrap.className = 'cell';
-      const canvas = document.createElement('canvas');
-      canvas.width = 50;
-      canvas.height = 100;
-      wrap.append(canvas);
-      $('field').append(wrap);
-      return { wrap, canvas };
-    });
-  }
-
-  field.forEach((cell, i) => {
-    cell.spectator = new Spectator(population[i % population.length], {
+  field = Array.from({ length: ON_SCREEN }, (_, i) => ({
+    spectator: new Spectator(population[i % population.length], {
       seed,
       movesPerSecond: 34,
       maxPieces: trainer.config.maxPieces,
-    });
-    cell.wrap.classList.remove('dead', 'leader');
-  });
+    }),
+  }));
   $('r-pop').textContent = ON_SCREEN;
   $('field-caption').textContent =
     `${ON_SCREEN} of this generation's ${trainer.config.populationSize}, all given the same pieces`;
@@ -116,24 +134,41 @@ function renderWatch(dt) {
   syncField();
   syncChampion();
 
+  const gap = 10;
+  const cell = cellFor(FIELD_COLUMNS * 10, CELL.field, gap * (FIELD_COLUMNS - 1) + 8, $('field').parentElement);
+  const boards = [];
   let alive = 0;
   let leader = -1;
   let leaderLines = -1;
-  for (let i = 0; i < field.length; i++) {
-    const { spectator: s, canvas, wrap } = field[i];
-    if (!s) continue;
-    s.advance(dt);
-    drawBoard(canvas.getContext('2d'), s.state(), { cell: 5, grid: false, ghost: false });
-    if (s.done) { wrap.classList.add('dead'); continue; }
+
+  field.forEach((slot, i) => {
+    slot.spectator.advance(dt);
+    if (slot.spectator.done) return;
     alive += 1;
-    if (s.game.lines > leaderLines) { leaderLines = s.game.lines; leader = i; }
-  }
-  field.forEach((cell, i) => cell.wrap.classList.toggle('leader', i === leader));
+    if (slot.spectator.game.lines > leaderLines) {
+      leaderLines = slot.spectator.game.lines;
+      leader = i;
+    }
+  });
+
+  field.forEach((slot, i) => {
+    const state = slot.spectator.state();
+    boards.push({
+      x: 2 + (i % FIELD_COLUMNS) * (state.width * cell + gap),
+      y: 2 + Math.floor(i / FIELD_COLUMNS) * (state.height * cell + gap + 6),
+      cell,
+      state,
+      ghost: false,
+      alpha: slot.spectator.done ? 0.22 : 1,
+      frame: i === leader ? LEADER : EDGE,
+    });
+  });
+  paint('field', boards, 4);
   $('r-alive').textContent = alive;
 
   if (champion) {
     champion.advance(dt);
-    drawBoard($('champ-board').getContext('2d'), champion.state(), { cell: 26 });
+    paint('champ-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.champion), state: champion.state() }]);
     if (champion.done) championId = null;
   }
 }
@@ -173,20 +208,30 @@ $('btn-restart').addEventListener('click', async () => {
 
 let fight = null;
 
+const HUMAN = 'you';
+
+function fighterOptions() {
+  const options = [{ value: HUMAN, label: 'You' }];
+  if (trainer?.best) options.push({ value: 'champion', label: `Champion · generation ${trainer.best.generation + 1}` });
+  if (pretrained) options.push({ value: 'pretrained', label: 'The bot this page shipped with' });
+  for (const entry of store.list()) options.push({ value: entry.id, label: entry.label.replace(/^g/, 'G') });
+  return options;
+}
+
 function fillOpponents() {
-  const options = [];
-  if (trainer?.best) options.push({ value: 'champion', label: `the champion (generation ${trainer.best.generation + 1})` });
-  if (pretrained) options.push({ value: 'pretrained', label: 'the bot this page shipped with' });
-  for (const entry of store.list()) options.push({ value: entry.id, label: entry.label });
-  const select = $('fo-opponent');
-  const previous = select.value;
-  select.replaceChildren(...options.map(({ value, label }) => {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    return option;
-  }));
-  if ([...select.options].some((o) => o.value === previous)) select.value = previous;
+  const options = fighterOptions();
+  for (const [side, fallback] of [['left', HUMAN], ['right', 'champion']]) {
+    const select = $(`fo-${side}`);
+    const previous = select.value;
+    select.replaceChildren(...options.map(({ value, label }) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+    if ([...select.options].some((o) => o.value === previous)) select.value = previous;
+    else if ([...select.options].some((o) => o.value === fallback)) select.value = fallback;
+  }
 }
 
 function weightsFor(value) {
@@ -195,43 +240,63 @@ function weightsFor(value) {
   return store.get(value)?.weights;
 }
 
+function buildFighter(side, seed) {
+  const select = $(`fo-${side}`);
+  const label = select.selectedOptions[0]?.textContent ?? '—';
+  $(`name-${side}`).textContent = label;
+  if (select.value === HUMAN) return { kind: HUMAN, runner: new HumanGame({ seed }) };
+  const weights = weightsFor(select.value);
+  if (!weights) return null;
+  return { kind: 'bot', runner: new Spectator(weights, { seed, movesPerSecond: 42 }) };
+}
+
+const gameOf = (fighter) => fighter.runner.game;
+const finished = (fighter) => (fighter.kind === HUMAN ? fighter.runner.game.over : fighter.runner.done);
+
 $('fo-start').addEventListener('click', () => {
-  const choice = $('fo-opponent');
-  const weights = weightsFor(choice.value);
-  if (!weights) { $('fo-verdict').textContent = 'No trained bot yet — let a few generations run first.'; return; }
   const seed = (Math.random() * 1e6) | 0;
-  $('fo-name-right').textContent = choice.selectedOptions[0].textContent;
-  for (const id of ['fighter-you', 'fighter-bot']) $(id).classList.remove('winner');
+  const left = buildFighter('left', seed);
+  const right = buildFighter('right', seed);
+  if (!left || !right) {
+    $('fo-verdict').textContent = 'That side has no trained bot yet — let a few generations run first.';
+    return;
+  }
   $('fo-verdict').textContent = '';
-  fight = {
-    you: new HumanGame({ seed }),
-    bot: new Spectator(weights, { seed, movesPerSecond: 42 }),
-    over: false,
-  };
+  for (const id of ['score-left', 'score-right']) $(id).classList.remove('winner');
+  fight = { left, right, over: false };
 });
 
 function renderFight(dt) {
   if (!fight) return;
-  if (!fight.you.game.over) fight.you.tick(dt);
-  if (!fight.bot.done) fight.bot.advance(dt);
+  for (const side of ['left', 'right']) {
+    const fighter = fight[side];
+    if (finished(fighter)) continue;
+    if (fighter.kind === HUMAN) fighter.runner.tick(dt);
+    else fighter.runner.advance(dt);
+  }
 
-  drawBoard($('fo-board-left').getContext('2d'), fight.you.state(), { cell: 24 });
-  drawBoard($('fo-board-right').getContext('2d'), fight.bot.state(), { cell: 24 });
-  $('fo-lines-left').textContent = fight.you.game.lines;
-  $('fo-lines-right').textContent = fight.bot.game.lines;
+  const cell = cellFor(20, CELL.arena, 58);
+  const leftState = gameOf(fight.left).getState();
+  const rightState = gameOf(fight.right).getState();
+  paint('arena-board', [
+    { x: 3, y: 3, cell, state: leftState, frame: fight.over && leftState.lines >= rightState.lines ? LEADER : EDGE },
+    { x: 3 + leftState.width * cell + 52, y: 3, cell, state: rightState, frame: fight.over && rightState.lines >= leftState.lines ? LEADER : EDGE },
+  ], 6);
 
-  if (!fight.over && fight.you.game.over && fight.bot.done) {
+  $('score-left').querySelector('b').textContent = leftState.lines;
+  $('score-right').querySelector('b').textContent = rightState.lines;
+
+  if (!fight.over && finished(fight.left) && finished(fight.right)) {
     fight.over = true;
-    const you = fight.you.game.lines;
-    const bot = fight.bot.game.lines;
-    if (you === bot) $('fo-verdict').textContent = `Dead heat, ${you} lines each.`;
-    else {
-      const youWon = you > bot;
-      $(youWon ? 'fighter-you' : 'fighter-bot').classList.add('winner');
-      $('fo-verdict').textContent = youWon
-        ? `You win, ${you} to ${bot}.`
-        : `The bot wins, ${bot} to ${you}.`;
+    const l = leftState.lines;
+    const r = rightState.lines;
+    if (l === r) {
+      $('fo-verdict').textContent = `Dead heat, ${l} lines each.`;
+      return;
     }
+    const winner = l > r ? 'left' : 'right';
+    $(`score-${winner}`).classList.add('winner');
+    $('fo-verdict').textContent = `${$(`name-${winner}`).textContent} wins, ${Math.max(l, r)} to ${Math.min(l, r)}.`;
   }
 }
 
@@ -240,20 +305,24 @@ function renderFight(dt) {
 const human = new HumanGame();
 $('play-again').addEventListener('click', () => human.restart());
 
+const humanSides = () => {
+  if (view === 'play') return [human];
+  if (view !== 'fight' || !fight) return [];
+  return ['left', 'right'].filter((s) => fight[s].kind === HUMAN).map((s) => fight[s].runner);
+};
+
 window.addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLSelectElement) return;
-  const target = view === 'fight' ? fight?.you : (view === 'play' ? human : null);
-  if (target?.keyDown(event)) event.preventDefault();
+  for (const target of humanSides()) if (target.keyDown(event)) event.preventDefault();
 });
 window.addEventListener('keyup', (event) => {
-  const target = view === 'fight' ? fight?.you : (view === 'play' ? human : null);
-  target?.keyUp(event);
+  for (const target of humanSides()) target.keyUp(event);
 });
 
 function renderPlay(dt) {
   human.tick(dt);
   const state = human.state();
-  drawBoard($('play-board').getContext('2d'), state, { cell: 30 });
+  paint('play-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.play), state }]);
   $('play-lines').textContent = state.lines;
   $('play-score').textContent = state.score.toLocaleString();
 

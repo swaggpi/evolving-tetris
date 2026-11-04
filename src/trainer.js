@@ -2,6 +2,7 @@
 // The evaluator is injected, so one loop serves browser workers and Node.
 
 import { GA } from './ga.js';
+import { createPool } from './pool.js';
 
 export const CHECKPOINT_KEY = 'tetris-ga-checkpoint-v1';
 
@@ -21,17 +22,17 @@ export function inlineEvaluator() {
 }
 
 /**
- * Spread the population over Web Workers, one chunk each.
+ * Spread the population over Web Workers.
  * @param {string|URL} workerUrl module URL of src/worker.js
- * @param {number} size worker count; defaults to the machine's core count,
- *        minus one so the UI thread keeps a core to render on.
+ * @param {number} size worker count; defaults to the machine's core count
+ *        minus one, so the UI thread keeps a core to render on.
  */
 export function workerPoolEvaluator(workerUrl, size = 0) {
   const count = Math.max(1, size || (navigator.hardwareConcurrency || 4) - 1);
   const workers = Array.from({ length: count }, () => new Worker(workerUrl, { type: 'module' }));
   let nextId = 0;
 
-  const runOn = (worker, genomes, opts) => new Promise((resolve, reject) => {
+  const run = (worker, genomes, opts) => new Promise((resolve, reject) => {
     const id = nextId++;
     const onMessage = (event) => {
       if (event.data.id !== id) return;
@@ -43,18 +44,11 @@ export function workerPoolEvaluator(workerUrl, size = 0) {
     worker.postMessage({ id, genomes, ...opts });
   });
 
+  const pool = createPool(workers, run);
   return {
-    size: count,
-    async evaluate(genomes, opts) {
-      const chunkSize = Math.ceil(genomes.length / count);
-      const chunks = [];
-      for (let i = 0; i < genomes.length; i += chunkSize) chunks.push(genomes.slice(i, i + chunkSize));
-      const done = await Promise.all(chunks.map((chunk, i) => runOn(workers[i], chunk, opts)));
-      return done.flat();
-    },
-    dispose() {
-      for (const w of workers) w.terminate();
-    },
+    size: pool.size,
+    evaluate: (genomes, opts) => pool.evaluate(genomes, opts),
+    dispose() { for (const w of workers) w.terminate(); },
   };
 }
 

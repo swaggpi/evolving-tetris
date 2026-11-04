@@ -26,13 +26,13 @@
 
     <div class="stage">
       <figure class="champ">
-        <canvas id="champ-board" width="240" height="480"></canvas>
+        <canvas id="champ-board"></canvas>
         <figcaption>Best player so far<span id="champ-origin"></span></figcaption>
       </figure>
 
       <div class="stage-right">
         <figure class="field">
-          <div class="field-grid" id="field"></div>
+          <canvas id="field"></canvas>
           <figcaption id="field-caption">This generation, same pieces for everyone</figcaption>
         </figure>
 
@@ -48,14 +48,14 @@
       <button class="btn quiet" id="btn-restart">Start over</button>
       <span class="controls-sep"></span>
       <button class="btn quiet" data-view="play">Play it yourself</button>
-      <button class="btn quiet" data-view="fight">Challenge the champion</button>
+      <button class="btn quiet" data-view="fight">Open the arena</button>
     </div>
   </section>
 
   <!-- =============================================================== PLAY -->
   <section class="view" id="view-play" hidden>
     <div class="play-stage">
-      <canvas class="framed" id="play-board" width="300" height="600"></canvas>
+      <canvas id="play-board"></canvas>
       <div class="play-side">
         <p class="readout vertical">
           <span class="readout-line"><b id="play-lines">0</b> <i>lines</i></span>
@@ -79,25 +79,28 @@
 
   <!-- ============================================================== FIGHT -->
   <section class="view" id="view-fight" hidden>
-    <p class="lede">You and the champion get the same pieces in the same order. Only the choices differ.</p>
-    <div class="fight-stage">
-      <figure class="fighter" id="fighter-you">
-        <canvas class="framed" id="fo-board-left" width="240" height="480"></canvas>
-        <figcaption>You · <b id="fo-lines-left">0</b> lines</figcaption>
-      </figure>
-      <figure class="fighter" id="fighter-bot">
-        <canvas class="framed" id="fo-board-right" width="240" height="480"></canvas>
-        <figcaption><span id="fo-name-right">Champion</span> · <b id="fo-lines-right">0</b> lines</figcaption>
-      </figure>
-    </div>
-    <p class="verdict" id="fo-verdict"></p>
-    <div class="controls">
-      <button class="btn" id="fo-start">Start match</button>
-      <label class="pick">Against
-        <select id="fo-opponent"></select>
+    <p class="lede">Both sides get the same pieces in the same order, so the only difference is judgement.</p>
+
+    <div class="arena-controls">
+      <label class="pick">Left
+        <select id="fo-left"></select>
       </label>
+      <span class="versus">vs</span>
+      <label class="pick">Right
+        <select id="fo-right"></select>
+      </label>
+      <button class="btn" id="fo-start">Start match</button>
       <button class="btn quiet" data-view="watch">Back to evolution</button>
     </div>
+
+    <div class="arena">
+      <canvas id="arena-board"></canvas>
+      <div class="arena-scores">
+        <p class="score" id="score-left"><b>0</b> <i>lines</i><span id="name-left">Left</span></p>
+        <p class="score" id="score-right"><b>0</b> <i>lines</i><span id="name-right">Right</span></p>
+      </div>
+    </div>
+    <p class="verdict" id="fo-verdict"></p>
   </section>
 
   <!-- ========================================================= HOW IT WORKS -->
