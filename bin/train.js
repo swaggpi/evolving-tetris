@@ -10,6 +10,7 @@ import { Trainer } from '../src/trainer.js';
 import { createPool } from '../src/pool.js';
 import { FEATURE_NAMES, GENOME_VERSION } from '../src/features.js';
 import { evaluateGenome } from '../src/evaluate.js';
+import { evaluateGenome3D } from '../src3d/evaluate3d.js';
 import { BASELINE_WEIGHTS } from '../src/agent.js';
 
 const args = Object.fromEntries(
@@ -30,6 +31,7 @@ const config = {
   maxPieces: Number(args.pieces ?? 300),
   lookahead: Number(args.lookahead ?? 0),
   seed: Number(args.seed ?? 1234),
+  game: args.game ?? '2d',
 };
 
 function nodePoolEvaluator(size) {
@@ -109,14 +111,11 @@ FEATURE_NAMES.forEach((n, i) => console.log(`  ${n.padEnd(18)} ${best.weights[i]
 
 // Hold-out check: unseen seeds, so the reported number is not the one the GA
 // was selected on.
-const holdout = evaluateGenome(Float64Array.from(best.weights), {
-  seeds: [90001, 90002, 90003, 90004, 90005],
-  maxPieces: Number(args.holdoutPieces ?? 2000),
-});
-const baseline = evaluateGenome(BASELINE_WEIGHTS, {
-  seeds: [90001, 90002, 90003, 90004, 90005],
-  maxPieces: Number(args.holdoutPieces ?? 2000),
-});
+const holdoutOpts = { seeds: [90001, 90002, 90003, 90004, 90005], maxPieces: Number(args.holdoutPieces ?? 2000) };
+const holdout = config.game === '3d'
+  ? evaluateGenome3D(Float64Array.from(best.weights), holdoutOpts)
+  : evaluateGenome(Float64Array.from(best.weights), holdoutOpts);
+const baseline = config.game === '3d' ? holdout : evaluateGenome(BASELINE_WEIGHTS, holdoutOpts);
 console.log(`\nheld-out (5 unseen seeds, ${args.holdoutPieces ?? 2000} pieces):`);
 console.log(`  evolved   ${Math.round(holdout.score).toLocaleString()} pts, ${holdout.lines.toFixed(0)} lines, maxed out ${(holdout.maxedOutRate * 100).toFixed(0)}%`);
 console.log(`  baseline  ${Math.round(baseline.score).toLocaleString()} pts, ${baseline.lines.toFixed(0)} lines`);

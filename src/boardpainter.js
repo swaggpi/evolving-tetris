@@ -127,11 +127,19 @@ function sizeCanvas(canvas, cssWidth, cssHeight) {
 /**
  * Flatten a board into instance records.
  * @param {{x:number, y:number, cell:number, state:object, ghost?:boolean,
- *          alpha?:number, frame?:string}} board
+ *          alpha?:number, frame?:string, grey?:boolean}} board
  */
 function* instancesOf(board) {
   const { state, cell } = board;
   const alpha = board.alpha ?? 1;
+  // A finished game keeps its shape but loses its colour, the way an arcade
+  // machine freezes the board behind GAME OVER.
+  const shade = board.grey
+    ? (c) => {
+      const grey = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+      return [grey * 0.62 + 0.06, grey * 0.6 + 0.06, grey * 0.66 + 0.08];
+    }
+    : (c) => c;
   const { width, height, board: rows, active, ghostY } = state;
   const originX = board.x;
   const originY = board.y;
@@ -148,7 +156,7 @@ function* instancesOf(board) {
       if (id === 0) continue;
       yield {
         rect: [originX + x * cell, originY + y * cell, cell, cell],
-        color: [...rgb(COLOR_BY_ID[id]), alpha],
+        color: [...shade(rgb(COLOR_BY_ID[id])), alpha],
         meta: [KIND_BLOCK, 0],
       };
     }
@@ -175,7 +183,7 @@ function* instancesOf(board) {
     if (y < 0) continue;
     yield {
       rect: [originX + (active.x + dx) * cell, originY + y * cell, cell, cell],
-      color: [...colour, alpha],
+      color: [...shade(colour), alpha],
       meta: [KIND_BLOCK, 0],
     };
   }

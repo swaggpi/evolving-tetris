@@ -40,12 +40,23 @@ body::before {
 :focus-visible { outline: 2px solid var(--lav); outline-offset: 3px; border-radius: 4px; }
 
 /* ------------------------------------------------------------- masthead */
+/* The masthead floats: the toggle has to stay reachable from anywhere on the
+   page, including the prose at the bottom. */
 .masthead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: clamp(28px, 5vw, 52px) var(--gutter) 0;
+  padding: 14px var(--gutter);
+  background: rgba(8, 8, 11, 0.82);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .masthead { background: var(--bg); }
 }
 h1 {
   margin: 0;
@@ -70,7 +81,7 @@ main { padding: 0 var(--gutter) clamp(60px, 9vw, 120px); }
   display: flex;
   flex-wrap: wrap;
   gap: clamp(22px, 4vw, 58px);
-  margin: clamp(30px, 5vw, 54px) 0 clamp(24px, 4vw, 40px);
+  margin: clamp(24px, 4vw, 40px) 0 clamp(24px, 4vw, 40px);
   font: 400 13px/1 var(--sans);
   color: var(--muted);
 }
@@ -328,3 +339,29 @@ kbd {
 }
 .switch button:hover { color: var(--text); }
 .switch button[aria-selected="true"] { background: var(--raised); color: var(--lav); border: 1px solid var(--line); padding: 6px 17px; }
+
+/* ------------------------------------------------------------- the 3D view */
+#well-3d {
+  box-sizing: content-box;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: radial-gradient(70% 60% at 50% 18%, rgba(185, 166, 247, 0.10), rgba(8, 8, 12, 0.95));
+  box-shadow: 0 24px 50px -30px rgba(0, 0, 0, 0.9);
+  max-width: 100%;
+}
+.prose-inline {
+  margin: 0 0 1.1em;
+  color: var(--muted);
+  max-width: 56ch;
+}
+.prose-inline b { color: var(--text); font-weight: 500; }
+
+@media (max-width: 620px) {
+  .masthead { flex-wrap: wrap; gap: 10px; padding: 10px var(--gutter); }
+  .masthead .back { display: none; }
+  .switch button { padding: 6px 13px; font-size: 12px; }
+}
+
+/* Words over a board: the painter draws cells, this draws GAME OVER. */
+.champ, .field, .arena { position: relative; }
+.overlay { position: absolute; left: 0; top: 0; pointer-events: none; }

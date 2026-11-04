@@ -13,6 +13,10 @@ import { Spectator } from '../src/spectator.js';
 import { HumanGame } from '../src/human.js';
 import { GENOME_VERSION } from '../src/features.js';
 import { MAX_SCORE } from '../src/engine.js';
+import { createWellPainter } from '../src3d/render3d.js';
+import { Tetris3D } from '../src3d/engine3d.js';
+import { choosePlacement3D } from '../src3d/agent3d.js';
+import { PIECES_3D, PIECE_BY_NAME } from '../src3d/pieces3d.js';
 
 const $ = (id) => document.getElementById(id);
 const WORKER_URL = new URL('../src/worker.js', import.meta.url);
@@ -45,6 +49,30 @@ function cellFor(cols, preferred, gaps = 0, container = null) {
   return Math.max(3, Math.min(preferred, Math.floor((room - gaps) / cols)));
 }
 
+/**
+ * An ordinary 2D canvas laid over a board canvas, for the one thing the board
+ * painter cannot draw: words.
+ */
+const overlays = {};
+function overlayFor(id, width, height) {
+  let overlay = overlays[id];
+  if (!overlay) {
+    const base = $(id);
+    const canvas = document.createElement('canvas');
+    canvas.className = 'overlay';
+    base.parentElement.insertBefore(canvas, base.nextSibling);
+    overlay = overlays[id] = { canvas, ctx: canvas.getContext('2d') };
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  overlay.canvas.style.width = `${width}px`;
+  overlay.canvas.style.height = `${height}px`;
+  if (overlay.canvas.width !== Math.round(width * dpr)) overlay.canvas.width = Math.round(width * dpr);
+  if (overlay.canvas.height !== Math.round(height * dpr)) overlay.canvas.height = Math.round(height * dpr);
+  overlay.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  overlay.ctx.clearRect(0, 0, width, height);
+  return overlay.ctx;
+}
+
 /** Draw boards onto a canvas, sizing the canvas to fit them exactly. */
 function paint(id, boards, pad = 0) {
   const painter = painterFor(id);
@@ -54,7 +82,36 @@ function paint(id, boards, pad = 0) {
     width = Math.max(width, b.x + b.state.width * b.cell);
     height = Math.max(height, b.y + b.state.height * b.cell);
   }
-  painter.draw(boards, width + pad, height + pad);
+  width += pad;
+  height += pad;
+  painter.draw(boards, width, height);
+
+  const labelled = boards.filter((b) => b.label);
+  if (labelled.length === 0 && !overlays[id]) return;
+  const ctx = overlayFor(id, width, height);
+  for (const b of labelled) {
+    const w = b.state.width * b.cell;
+    const h = b.state.height * b.cell;
+    ctx.fillStyle = 'rgba(8,8,12,0.55)';
+    ctx.fillRect(b.x, b.y, w, h);
+
+    // Shrink the wording until it fits: a wall tile is only ~74px across.
+    let size = Math.max(7, Math.round(b.cell * 1.15));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let text = b.label;
+    ctx.font = `700 ${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    while (size > 6 && ctx.measureText(text).width > w - 6) {
+      size -= 1;
+      ctx.font = `700 ${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    }
+    if (ctx.measureText(text).width > w - 4) {
+      text = 'OVER';
+      ctx.font = `700 ${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    }
+    ctx.fillStyle = '#ece9f5';
+    ctx.fillText(text, b.x + w / 2, b.y + h / 2);
+  }
 }
 
 const store = new CheckpointStore();
@@ -63,7 +120,7 @@ let view = 'watch';
 
 // ------------------------------------------------------------------- views
 
-const VIEWS = ['watch', 'fight'];
+const VIEWS = ['watch', 'fight', 'solid'];
 
 function show(next) {
   view = next;
@@ -72,6 +129,10 @@ function show(next) {
     $(`tab-${name}`).setAttribute('aria-selected', String(name === next));
   }
   if (next === 'fight') fillOpponents();
+  // Only one game trains at a time: two populations would halve each other's
+  // throughput for no reason, since you can only watch one.
+  if (next === 'solid') { trainer?.stop(); startSolid(); } else { solid.trainer?.stop(); }
+  if (next === 'watch' && trainer && !trainer.solved && !trainer.running) trainer.start();
 }
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => show(button.dataset.view));
@@ -81,7 +142,6 @@ for (const button of document.querySelectorAll('[data-view]')) {
 
 let trainer = null;
 let field = [];
-let fieldGeneration = -1;
 let champion = null;
 let championId = null;
 // Set by "Start over": from then on the page must show this run's own player,
@@ -132,21 +192,40 @@ function paintRibbon(t) {
   drawRibbon($('ribbon'), t.ga.history.map((s) => s.bestScore ?? s.bestLines), t.running);
 }
 
-/** Rebuild the on-screen sample whenever a new generation starts being scored. */
-function syncField() {
-  if (!trainer || fieldGeneration === trainer.generation) return;
-  fieldGeneration = trainer.generation;
-  const seed = trainer.seeds()[0];
-  const population = trainer.ga.population;
+const DEAD_DWELL_MS = 1800;
 
-  field = Array.from({ length: ON_SCREEN }, (_, i) => ({
-    spectator: new Spectator(population[i % population.length], {
-      seed,
+/**
+ * Keep twelve games running on screen. Each tile plays a genome from the
+ * current population to the end, holds on GAME OVER for a moment, then starts
+ * again with whatever the population looks like by then.
+ *
+ * It deliberately does not reset the whole field every generation: at a low
+ * piece cap a generation is scored in about a second, so doing that meant no
+ * game on screen ever finished.
+ */
+function newTile(index) {
+  const population = trainer.ga.population;
+  return {
+    spectator: new Spectator(population[index % population.length], {
+      seed: trainer.seeds()[0],
       movesPerSecond: 34,
       maxPieces: trainer.config.maxPieces,
     }),
-  }));
-  $('r-pop').textContent = ON_SCREEN;
+    deadFor: 0,
+  };
+}
+
+function syncField(dt) {
+  if (!trainer) return;
+  if (field.length !== ON_SCREEN) {
+    field = Array.from({ length: ON_SCREEN }, (_, i) => newTile(i));
+    $('r-pop').textContent = ON_SCREEN;
+  }
+  field.forEach((slot, i) => {
+    if (!slot.spectator.done) return;
+    slot.deadFor += dt;
+    if (slot.deadFor >= DEAD_DWELL_MS) field[i] = newTile(i);
+  });
   $('field-caption').textContent =
     `${ON_SCREEN} of this generation's ${trainer.config.populationSize}, all given the same pieces`;
 }
@@ -177,7 +256,7 @@ function syncChampion() {
 }
 
 function renderWatch(dt) {
-  syncField();
+  syncField(dt);
   syncChampion();
 
   const gap = 10;
@@ -205,7 +284,9 @@ function renderWatch(dt) {
       cell,
       state,
       ghost: false,
-      alpha: slot.spectator.done ? 0.22 : 1,
+      alpha: slot.spectator.done ? 0.65 : 1,
+      grey: slot.spectator.done,
+      label: slot.spectator.done ? 'GAME OVER' : null,
       frame: i === leader ? LEADER : EDGE,
     });
   });
@@ -214,7 +295,15 @@ function renderWatch(dt) {
 
   if (champion) {
     champion.advance(dt);
-    paint('champ-board', [{ x: 0, y: 0, cell: cellFor(10, CELL.champion), state: champion.state() }]);
+    const state = champion.state();
+    paint('champ-board', [{
+      x: 0,
+      y: 0,
+      cell: cellFor(10, CELL.champion),
+      state,
+      grey: champion.done,
+      label: champion.done ? (state.maxedOut ? 'MAXED OUT' : 'GAME OVER') : null,
+    }]);
     if (champion.done) championId = null;
   }
 }
@@ -231,22 +320,17 @@ $('btn-pause').addEventListener('click', async () => {
   paintRibbon(trainer);
 });
 
-$('btn-restart').addEventListener('click', async () => {
-  const button = $('btn-restart');
-  button.disabled = true;
-  // Stopping waits for the generation already in flight, which takes a moment.
-  button.textContent = 'Starting over…';
-  if (trainer) {
-    await trainer.stop();
-    trainer.evaluator.dispose();
-  }
+$('btn-restart').addEventListener('click', () => {
+  // Instant: the generation in flight is abandoned rather than awaited, which
+  // at a high piece cap could otherwise take minutes.
+  if (trainer) trainer.cancel();
   Trainer.clear();
   store.clear();
   field = [];
-  fieldGeneration = -1;
   championId = null;
   champion = null;
   fromScratch = true;
+
   trainer = buildTrainer({ resume: false, seed: (Math.random() * 2 ** 31) >>> 0 });
   $('r-gen').textContent = '1';
   $('r-best').textContent = '—';
@@ -256,8 +340,6 @@ $('btn-restart').addEventListener('click', async () => {
   $('solved').hidden = true;
   $('btn-pause').disabled = false;
   $('btn-pause').textContent = 'Pause';
-  button.textContent = 'Start over';
-  button.disabled = false;
   paintRibbon(trainer);
   trainer.start();
 });
@@ -336,9 +418,17 @@ function renderFight(dt) {
   const cell = cellFor(20, CELL.arena, 58);
   const leftState = gameOf(fight.left).getState();
   const rightState = gameOf(fight.right).getState();
+  const over = (side) => finished(fight[side]);
+  const label = (state, side) => (over(side) ? (state.maxedOut ? 'MAXED OUT' : 'GAME OVER') : null);
   paint('arena-board', [
-    { x: 3, y: 3, cell, state: leftState, frame: fight.over && leftState.lines >= rightState.lines ? LEADER : EDGE },
-    { x: 3 + leftState.width * cell + 52, y: 3, cell, state: rightState, frame: fight.over && rightState.lines >= leftState.lines ? LEADER : EDGE },
+    {
+      x: 3, y: 3, cell, state: leftState, grey: over('left'), label: label(leftState, 'left'),
+      frame: fight.over && leftState.score >= rightState.score ? LEADER : EDGE,
+    },
+    {
+      x: 3 + leftState.width * cell + 52, y: 3, cell, state: rightState, grey: over('right'), label: label(rightState, 'right'),
+      frame: fight.over && rightState.score >= leftState.score ? LEADER : EDGE,
+    },
   ], 6);
 
   $('score-left').querySelector('b').textContent = num(leftState.score);
@@ -360,6 +450,99 @@ function renderFight(dt) {
       : `${$(`name-${winner}`).textContent} wins, ${num(Math.max(l, r))} to ${num(Math.min(l, r))}.`;
   }
 }
+
+// ------------------------------------------------------------------- 3D view
+
+const SOLID_CONFIG = {
+  populationSize: 32,
+  gamesPerGenome: 1,
+  maxPieces: 150,
+  eliteCount: 3,
+  game: '3d',
+};
+
+const COLOR_BY_PIECE_ID = Object.fromEntries(PIECES_3D.map((p) => [p.id, p.color]));
+
+const solid = {
+  trainer: null,
+  painter: undefined,
+  game: null,
+  best: null,
+  angle: 0,
+  acc: 0,
+};
+
+function startSolid() {
+  if (solid.painter === undefined) {
+    solid.painter = createWellPainter($('well-3d'));
+    if (!solid.painter) $('s-unsupported').hidden = false;
+  }
+  if (!solid.painter) return;
+  if (!solid.trainer) {
+    solid.trainer = new Trainer({
+      config: SOLID_CONFIG,
+      evaluator: workerPoolEvaluator(WORKER_URL),
+      storage: null,
+      onGeneration(stats, t) {
+        $('s-gen').textContent = t.generation + 1;
+        $('s-best').textContent = num(t.best?.score ?? 0);
+        if (t.best && t.best.weights !== solid.best) {
+          solid.best = t.best.weights;
+          solid.game = null; // restart the shown game with the new champion
+        }
+      },
+    });
+  }
+  if (!solid.trainer.running && !solid.trainer.solved) solid.trainer.start();
+}
+
+function renderSolid(dt) {
+  if (!solid.painter) return;
+  solid.angle += dt * 0.00016;
+
+  if (!solid.game || solid.game.over) {
+    solid.game = new Tetris3D({ seed: (Math.random() * 2 ** 31) >>> 0 });
+    $('s-origin').textContent = solid.best ? ' · this run\'s champion' : ' · untrained';
+  }
+
+  // One placement every so often: 3D pieces have no meaningful slide path, so
+  // they appear where the player decided to put them.
+  solid.acc += dt;
+  if (solid.acc > 260 && solid.best) {
+    solid.acc = 0;
+    const placement = choosePlacement3D(solid.game, Float64Array.from(solid.best));
+    if (placement) solid.game.applyPlacement(placement);
+    else solid.game.over = true;
+  }
+
+  const state = solid.game.getState();
+  if (state.active) state.active.pieceId = PIECE_BY_NAME[state.active.name].id;
+  $('s-layers').textContent = state.layers;
+
+  const size = Math.min(520, Math.max(260, document.querySelector('main').clientWidth * 0.42));
+  solid.painter.draw(state, {
+    angle: solid.angle,
+    colorOf: (id) => COLOR_BY_PIECE_ID[id] ?? '#8f8aa3',
+    cssWidth: size,
+    cssHeight: Math.round(size * 1.15),
+  });
+}
+
+$('s-pause').addEventListener('click', () => {
+  if (!solid.trainer) return;
+  if (solid.trainer.running) { solid.trainer.stop(); $('s-pause').textContent = 'Resume'; }
+  else { solid.trainer.start(); $('s-pause').textContent = 'Pause'; }
+});
+
+$('s-restart').addEventListener('click', () => {
+  solid.trainer?.cancel();
+  solid.trainer = null;
+  solid.best = null;
+  solid.game = null;
+  $('s-gen').textContent = '1';
+  $('s-best').textContent = '—';
+  startSolid();
+});
 
 // --------------------------------------------------------- keyboard routing
 
@@ -385,6 +568,7 @@ function frame(now) {
   const dt = Math.min(now - lastFrame, 50);
   lastFrame = now;
   if (view === 'watch') renderWatch(dt);
+  else if (view === 'solid') renderSolid(dt);
   else renderFight(dt);
   requestAnimationFrame(frame);
 }

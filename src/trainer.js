@@ -94,6 +94,8 @@ export class Trainer {
     this.progress = { done: 0, total: 0, bestScore: 0 };
     /** Set when a genome has maxed out the score counter. */
     this.solved = false;
+    /** Set by cancel(): the generation in flight is abandoned, not awaited. */
+    this.cancelled = false;
     this.running = false;
     this._loop = null;
   }
@@ -113,20 +115,30 @@ export class Trainer {
   }
 
   async runGeneration() {
-    const { maxPieces, lookahead, useHold } = this.ga.config;
+    const { maxPieces, lookahead, useHold, game } = this.ga.config;
     const total = this.ga.population.length;
     this.progress = { done: 0, total, bestScore: 0 };
 
-    const results = await this.evaluator.evaluate(
-      this.ga.genomes(),
-      { seeds: this.seeds(), maxPieces, lookahead, useHold },
-      (done, count, partial) => {
-        let bestScore = 0;
-        for (const r of partial) if (r && r.score > bestScore) bestScore = r.score;
-        this.progress = { done, total: count, bestScore };
-        if (this.onProgress) this.onProgress(this.progress, this);
-      },
-    );
+    let results;
+    try {
+      results = await this.evaluator.evaluate(
+        this.ga.genomes(),
+        { seeds: this.seeds(), maxPieces, lookahead, useHold, game },
+        (done, count, partial) => {
+          if (this.cancelled) return;
+          let bestScore = 0;
+          for (const r of partial) if (r && r.score > bestScore) bestScore = r.score;
+          this.progress = { done, total: count, bestScore };
+          if (this.onProgress) this.onProgress(this.progress, this);
+        },
+      );
+    } catch (error) {
+      // cancel() terminates the workers mid-flight, which rejects whatever
+      // they were working on. That is the intended path, not a failure.
+      if (this.cancelled) return null;
+      throw error;
+    }
+    if (this.cancelled) return null;
     const stats = this.ga.submit(results);
     this.save();
 
@@ -161,6 +173,21 @@ export class Trainer {
   stop() {
     this.running = false;
     return this._loop ?? Promise.resolve();
+  }
+
+  /**
+   * Abandon the run immediately, without waiting for the generation in
+   * flight. Workers are terminated, so their results never arrive and this
+   * trainer must not be reused — build a fresh one.
+   */
+  cancel() {
+    this.cancelled = true;
+    this.running = false;
+    try {
+      this.evaluator.dispose();
+    } catch {
+      // A pool that has already been disposed is fine.
+    }
   }
 
   save() {

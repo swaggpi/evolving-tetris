@@ -1,0 +1,133 @@
+{
+  "version": 2,
+  "featureNames": [
+    "landingHeight",
+    "erodedPieceCells",
+    "rowTransitions",
+    "columnTransitions",
+    "holes",
+    "cumulativeWells",
+    "aggregateHeight",
+    "bumpiness",
+    "maxHeight",
+    "linesCleared"
+  ],
+  "trainedAt": "2026-11-04T11:34:10.640Z",
+  "config": {
+    "populationSize": 48,
+    "gamesPerGenome": 2,
+    "maxPieces": 400,
+    "lookahead": 0,
+    "seed": 1234,
+    "game": "3d"
+  },
+  "generations": 7,
+  "generation": 6,
+  "weights": [
+    0.004713377422258779,
+    -0.3618311884083683,
+    -0.2579024165133977,
+    -0.4249934503461556,
+    0.508977546462893,
+    0.03578271755920296,
+    -0.37881797100894693,
+    -0.2506013965172896,
+    0.25190856500544245,
+    0.30302194638263785
+  ],
+  "trainingLines": 1579,
+  "holdout": {
+    "seeds": 5,
+    "maxPieces": 1500,
+    "score": 1890640,
+    "lines": 204,
+    "survivalRate": 0.8,
+    "maxedOutRate": 0
+  },
+  "history": [
+    {
+      "generation": 0,
+      "bestFitness": 4103.5,
+      "bestScore": 4000,
+      "bestLines": 7.5,
+      "maxedOut": false,
+      "meanFitness": 143.01041666666666,
+      "medianLines": 0,
+      "sigma": 0.2,
+      "maxPieces": 400,
+      "saturated": false
+    },
+    {
+      "generation": 1,
+      "bestFitness": 172000,
+      "bestScore": 171600,
+      "bestLines": 63,
+      "maxedOut": false,
+      "meanFitness": 7339.604166666667,
+      "medianLines": 0,
+      "sigma": 0.199,
+      "maxPieces": 800,
+      "saturated": true
+    },
+    {
+      "generation": 2,
+      "bestFitness": 665200,
+      "bestScore": 664400,
+      "bestLines": 126,
+      "maxedOut": false,
+      "meanFitness": 86044.16666666667,
+      "medianLines": 2,
+      "sigma": 0.19800500000000001,
+      "maxPieces": 1600,
+      "saturated": true
+    },
+    {
+      "generation": 3,
+      "bestFitness": 2681200,
+      "bestScore": 2679600,
+      "bestLines": 255,
+      "maxedOut": false,
+      "meanFitness": 1273619.71875,
+      "medianLines": 151.5,
+      "sigma": 0.197014975,
+      "maxPieces": 3200,
+      "saturated": true
+    },
+    {
+      "generation": 4,
+      "bestFitness": 10614800,
+      "bestScore": 10611600,
+      "bestLines": 511,
+      "maxedOut": false,
+      "meanFitness": 7117426.677083333,
+      "medianLines": 509,
+      "sigma": 0.19602990012500002,
+      "maxPieces": 6400,
+      "saturated": true
+    },
+    {
+      "generation": 5,
+      "bestFitness": 42378600,
+      "bestScore": 42372200,
+      "bestLines": 1022,
+      "maxedOut": false,
+      "meanFitness": 30884525.208333332,
+      "medianLines": 1022,
+      "sigma": 0.19504975062437502,
+      "maxPieces": 12800,
+      "saturated": true
+    },
+    {
+      "generation": 6,
+      "bestFitness": 100009882,
+      "bestScore": 100000000,
+      "bestLines": 1579,
+      "maxedOut": true,
+      "meanFitness": 86995312.21875,
+      "medianLines": 1577.5,
+      "sigma": 0.19407450187125314,
+      "maxPieces": 12800,
+      "saturated": false
+    }
+  ]
+}

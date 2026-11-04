@@ -45,12 +45,21 @@ export function evaluateGenome(weights, opts = {}) {
   const { seeds = [1], maxPieces = 500, lookahead = 0, useHold = true } = opts;
   const runs = seeds.map((seed) => playGame(weights, { seed, maxPieces, lookahead, useHold }));
   const mean = (pick) => runs.reduce((a, r) => a + pick(r), 0) / runs.length;
+  const pieces = Math.max(1, mean((r) => r.pieces));
+  const effective = mean((r) => r.score) + pieces;
+
   return {
-    // Score is the objective, so selection favours tetrises, back-to-backs and
-    // T-spins over clearing singles as fast as possible. The piece term is a
-    // thousandth of a point and only separates genomes that both maxed out:
-    // between two perfect scores the faster one wins.
-    fitness: mean((r) => r.score) - mean((r) => r.pieces) * 0.001,
+    // Total score multiplied by points per piece, so a fast high score beats a
+    // slow one of the same size: a tetris pays 800 for four rows that singles
+    // would take four placements each to clear, so patience and combos win.
+    //
+    // Why not simply subtract time: with score - pieces * cost, a genome that
+    // scores nothing maximises fitness by topping out immediately, which is
+    // the opposite of what we want. Multiplying can never reward dying, since
+    // a short game has little score to multiply. Pieces are also added into
+    // the effective score so that a first generation which never clears
+    // anything still ranks by how long it survived, instead of tying at zero.
+    fitness: (effective * effective) / pieces,
     lines: mean((r) => r.lines),
     score: mean((r) => r.score),
     pieces: mean((r) => r.pieces),

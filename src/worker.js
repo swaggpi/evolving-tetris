@@ -1,12 +1,16 @@
 // Module Web Worker: evaluates a slice of the population off the UI thread.
 
 import { evaluateGenome } from './evaluate.js';
+import { evaluateGenome3D } from '../src3d/evaluate3d.js';
 
 self.onmessage = (event) => {
-  const { id, genomes, seeds, maxPieces, lookahead, useHold } = event.data;
+  const { id, genomes, seeds, maxPieces, lookahead, useHold, game } = event.data;
   try {
+    const evaluate = game === '3d'
+      ? (w) => evaluateGenome3D(w, { seeds, maxPieces })
+      : (w) => evaluateGenome(w, { seeds, maxPieces, lookahead, useHold });
     const results = genomes.map((genome) => {
-      const r = evaluateGenome(Float64Array.from(genome), { seeds, maxPieces, lookahead, useHold });
+      const r = evaluate(Float64Array.from(genome));
       // runs[] is bulky and unread on the main thread; keep the clone small.
       return {
         fitness: r.fitness, lines: r.lines, score: r.score, pieces: r.pieces,
