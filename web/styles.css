@@ -75,6 +75,7 @@ h1 {
   letter-spacing: 0.04em;
 }
 .back:hover { color: var(--lav); }
+.mast-links { display: flex; gap: 18px; }
 
 main { padding: 0 var(--gutter) clamp(60px, 9vw, 120px); }
 .view[hidden] { display: none; }
@@ -363,8 +364,12 @@ kbd {
 
 @media (max-width: 620px) {
   .masthead { flex-wrap: wrap; gap: 10px; padding: 10px var(--gutter); }
-  .masthead .back { display: none; }
+  .masthead .mast-links { display: none; }
   .switch button { padding: 6px 13px; font-size: 12px; }
+  /* Label + slider + the 200px readout is 387px, wider than a phone: the readout
+     moves to its own line, still full-width so the row never resizes. */
+  .pick { flex-wrap: wrap; row-gap: 6px; }
+  .pick output { width: 100%; text-align: left; }
 }
 
 /* Words over a board: the painter draws cells, this draws GAME OVER. */
@@ -394,6 +399,16 @@ kbd {
   font: 500 12px/1 var(--mono);
   white-space: nowrap;
 }
+footer {
+  padding: 26px var(--gutter) 40px;
+  border-top: 1px solid var(--line);
+  font: 500 12px/1.6 var(--mono);
+  letter-spacing: 0.03em;
+  color: var(--faint);
+}
+footer p { margin: 0; }
+footer a { color: var(--muted); text-decoration: none; }
+footer a:hover { color: var(--lav); }
 #fo-speed-label { width: 140px; }
 
 /* --------------------------------------------------- the 3D on/off switch */
