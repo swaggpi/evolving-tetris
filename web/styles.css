@@ -448,3 +448,54 @@ footer a:hover { color: var(--lav); }
 }
 .toggle input:checked ~ .toggle-text { color: var(--lav); }
 .switch { margin-right: 0; }
+
+/* ------------------------------------------------ Windows 95-style light theme
+   On lassemaile.de the page also loads the site's theme (../theme/win95.css and
+   theme.js), which maps these tokens onto a grey desktop and turns each section
+   into a window. What is particular to this page is here: the boards keep their
+   own dark colours and sit in sunken wells, the 3D switch is a checkbox, and the
+   progress bar is made of blocks. Without the site theme none of this applies. */
+html[data-theme="win95"] #champ-board,
+html[data-theme="win95"] #arena-board,
+html[data-theme="win95"] #arena-3d,
+html[data-theme="win95"] #well-3d,
+html[data-theme="win95"] #wells-3d,
+html[data-theme="win95"] #field {
+  border-radius: 0;
+  border: 2px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow: none;
+}
+html[data-theme="win95"] figcaption,
+html[data-theme="win95"] .progress-label { font-size: 14px; letter-spacing: 0.03em; color: #2a2a2a; }
+html[data-theme="win95"] #champ-origin,
+html[data-theme="win95"] #progress-best,
+html[data-theme="win95"] .champ-score { color: #000; }
+html[data-theme="win95"] .champ-score em { border-radius: 0; background: #000080; color: #fff; }
+
+html[data-theme="win95"] .progress-track {
+  height: 22px; border-radius: 0; padding: 3px; background: #c0c0c0;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080;
+}
+html[data-theme="win95"] .progress-fill {
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, #000080 0 10px, transparent 10px 12px);
+}
+
+html[data-theme="win95"] .toggle-track {
+  width: 16px; height: 16px; padding: 0; border: 0; border-radius: 0; background: #fff;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+}
+html[data-theme="win95"] .toggle-knob { display: none; }
+html[data-theme="win95"] .toggle input:checked + .toggle-track {
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M4 7h1v1h1v1h1V8h1V7h1V6h1V5h1V4h1v3h-1v1h-1v1H9v1H8v1H7v1H6v-1H5V9H4z' fill='%23000'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  border: 0;
+}
+html[data-theme="win95"] .toggle-text,
+html[data-theme="win95"] .toggle input:checked ~ .toggle-text { color: #000; font: 400 15px/1 var(--sans); letter-spacing: 0; }
+html[data-theme="win95"] .toggle input:focus-visible + .toggle-track { outline: 1px dotted #000; outline-offset: 2px; }
+
+html[data-theme="win95"] .solved { border-radius: 0; border: 0; background: #ffffe1; color: #000; box-shadow: 0 0 0 1px #000; }
+html[data-theme="win95"] .score b { color: #000; }
+html[data-theme="win95"] .score.winner b { color: #000080; }
+html[data-theme="win95"] .masthead .switch button { padding: 5px 14px; }
