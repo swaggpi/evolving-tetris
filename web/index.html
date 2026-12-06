@@ -24,6 +24,8 @@
 <meta name="theme-color" content="#08080b">
 <meta property="og:locale" content="en">
 <link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="../theme/win95.css">
+<script src="../theme/boot.js"></script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308080b'/><path d='M11 9v14h10' stroke='%23b9a6f7' stroke-width='2.5' fill='none' stroke-linecap='square'/></svg>">
 <script type="application/ld+json">
 {
@@ -61,7 +63,7 @@
 
 <main>
   <!-- ===================================================== WATCH (default) -->
-  <section class="view" id="view-watch">
+  <section class="view" id="view-watch" data-win-title="Training">
 
     <p class="readout">
       <span class="readout-line">Generation <b id="r-gen">1</b></span>
@@ -115,7 +117,7 @@
   </section>
 
   <!-- ============================================================== FIGHT -->
-  <section class="view" id="view-fight" hidden>
+  <section class="view" id="view-fight" hidden data-win-title="Arena">
     <p class="lede">Both sides get the same pieces in the same order, so the only difference is judgement.</p>
 
     <div class="arena-controls">
@@ -234,5 +236,6 @@
 </footer>
 
 <script type="module" src="./app.js"></script>
+<script src="../theme/theme.js"></script>
 </body>
 </html>
