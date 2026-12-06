@@ -3,14 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tetris, evolving</title>
-<meta name="description" content="A population of Tetris players breeds, mutates and improves in your browser.">
+<title>Evolving Tetris · Lasse Maile</title>
+<meta name="description" content="A population of Tetris bots breeds, mutates and improves in your browser. Watch a genetic algorithm learn to play in 2D or 3D, then let two bots play a match.">
+<link rel="canonical" href="https://lassemaile.de/tetris/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://lassemaile.de/tetris/">
+<meta property="og:site_name" content="Lasse Maile">
+<meta property="og:title" content="Evolving Tetris · Lasse Maile">
+<meta property="og:description" content="A population of Tetris bots breeds, mutates and improves in your browser. Watch a genetic algorithm learn to play in 2D or 3D, then let two bots play a match.">
+<meta property="og:image" content="https://lassemaile.de/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Evolving Tetris · Lasse Maile">
+<meta name="twitter:description" content="A population of Tetris bots breeds, mutates and improves in your browser. Watch a genetic algorithm learn to play in 2D or 3D, then let two bots play a match.">
+<meta name="twitter:image" content="https://lassemaile.de/assets/og.png">
+<meta name="author" content="Lasse Maile">
+<meta name="robots" content="index, follow">
+<meta name="tdm-reservation" content="1">
+<meta name="theme-color" content="#08080b">
+<meta property="og:locale" content="en">
 <link rel="stylesheet" href="./styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308080b'/><path d='M11 9v14h10' stroke='%23b9a6f7' stroke-width='2.5' fill='none' stroke-linecap='square'/></svg>">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Evolving Tetris",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Any (runs in a web browser)",
+  "description": "A population of Tetris bots breeds, mutates and improves in your browser. Watch a genetic algorithm learn to play in 2D or 3D, then let two bots play a match.",
+  "url": "https://lassemaile.de/tetris/",
+  "sameAs": "https://github.com/swaggpi/evolving-tetris",
+  "author": {
+    "@type": "Person",
+    "name": "Lasse Maile",
+    "url": "https://lassemaile.de/"
+  }
+}
+</script>
 </head>
 <body>
 
 <header class="masthead">
-  <h1>Tetris, evolving</h1>
+  <h1>Evolving Tetris</h1>
   <nav class="switch" role="tablist" aria-label="View">
     <button role="tab" id="tab-watch" aria-selected="true" data-view="watch">Training</button>
     <button role="tab" id="tab-fight" aria-selected="false" data-view="fight">Arena</button>
@@ -20,7 +56,7 @@
     <span class="toggle-track"><span class="toggle-knob"></span></span>
     <span class="toggle-text">3D</span>
   </label>
-  <a class="back" href="/">lassemaile.de</a>
+  <span class="mast-links"><a class="back" href="https://github.com/swaggpi/evolving-tetris">Source</a><a class="back" href="/">lassemaile.de</a></span>
 </header>
 
 <main>
@@ -192,6 +228,10 @@
       </p>
   </section>
 </main>
+
+<footer>
+  <p><a href="/">lassemaile.de</a> · <a href="https://github.com/swaggpi/evolving-tetris">Source on GitHub</a> · <a href="/privacy/">Privacy</a></p>
+</footer>
 
 <script type="module" src="./app.js"></script>
 </body>
