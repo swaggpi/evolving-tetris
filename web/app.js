@@ -68,8 +68,13 @@ function stageBudget() {
   // Measured from the top of the document, not the viewport. getBoundingClientRect
   // is relative to the scroll position, so without this the budget shrank as
   // the page scrolled and the boards quietly resized under the reader.
-  const topOfStage = box.top + window.scrollY;
-  return window.innerHeight - topOfStage - below - 14;
+  // Inside a window that scrolls its own <main> (lassemaile.de's light theme),
+  // that element is the viewport. A phone scrolls anyway: full-size boards there.
+  const main = stage.closest('main');
+  const inner = main && getComputedStyle(main).overflowY === 'auto';
+  const topOfStage = box.top + (inner ? main.scrollTop : window.scrollY);
+  const bottom = inner && window.innerWidth > 700 ? main.getBoundingClientRect().bottom : window.innerHeight;
+  return bottom - topOfStage - below - 14;
 }
 
 /**
